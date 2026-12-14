@@ -1,0 +1,77 @@
+# OpenFlow AI — Banking Automation
+
+Web-based system that reads structured fields from handwritten bank account-opening
+forms, lets a human verify and correct them, stores approved records in MongoDB Atlas,
+and automates entry into authorised banking software.
+
+**The authoritative specification is [`ARCHITECTURE.md`](ARCHITECTURE.md).** Every change
+must match it, including the binding decisions D1–D30.
+
+## Status
+
+| Item | State |
+|------|-------|
+| Specification | v2.0 — decisions D1–D28 recorded |
+| Implementation | Phase 1 started 2026-12-14 |
+| Scope | Structured extraction only (D18); single form template (D27) |
+| Database | MongoDB Atlas |
+| Deployment | Docker + Nginx + Ubuntu Server |
+
+## Repository layout
+
+```
+docs/         decisions, diagrams and runbooks
+frontend/     React + TypeScript (Vite)
+backend/      FastAPI application and tests
+ai-engine/    OpenCV field detection + digit/checkbox recognition
+rpa/          Playwright workers
+infra/        Docker, compose and environment templates
+ui-reference/ visual sample (read-only, never imported)
+scripts/      developer and operations helpers
+```
+
+`ui-reference/` is quarantined: it is the visual starting point, not application code
+(D2, D5). It is deleted once the React frontend exists (D24).
+
+## Quick start
+
+Prerequisites: Python 3.11+, Node.js 20+, Docker (optional, for Redis/MinIO).
+
+```powershell
+# 1. Python environment (backend + ai-engine)
+.\scripts\setup.ps1
+
+# 2. Backend
+cd backend
+..\.venv\Scripts\uvicorn.exe app.main:app --reload
+
+# 3. Frontend (second terminal)
+cd frontend
+npm install
+npm run dev
+```
+
+The backend exposes `GET /health`. The frontend dev server proxies `/api` and `/health`
+to `http://localhost:8000`.
+
+Local Redis and MinIO:
+
+```powershell
+cd infra
+copy .env.example .env
+docker compose up -d
+```
+
+## Conventions
+
+- No secrets in the repository. Use `.env` files, never commit them.
+- `backend/` owns business logic; `ai-engine/` only extracts fields.
+- Customer data follows §4.3 and §8 of the specification: masked, encrypted and
+  soft-deleted, with form images protected.
+- Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, …).
+
+## Environment note
+
+D25 targets Python 3.11. This machine currently ships Python 3.14.8, and no 3.11
+interpreter is installed. Phase 1 created the environment with 3.14.8 and records the
+deviation in `ARCHITECTURE.md` (D30); the environment is re-checked before Phase 6.

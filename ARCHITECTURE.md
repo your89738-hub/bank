@@ -1,0 +1,604 @@
+# OpenFlow AI — Banking Automation System Architecture
+
+**Status:** Authoritative specification — dictated by the product owner.
+**Documented:** 2026-11-27
+**Revision:** v2.1 (2026-12-14 — D29–D30: Phase 1 implementation started; environment built with Python 3.14.8)
+**Rule of this document:** This file is the reference every later change must match.
+Phase 1 began on 2026-12-14 (D29). Before that, the repository contained only this
+specification and the Flask/Bootstrap visual sample (D2), which is not the target
+implementation.
+
+---
+
+## Binding decisions
+
+| # | Decision | Date |
+|---|----------|------|
+| D1 | **No code.** Nothing is implemented against this specification yet. Documentation only. **Superseded by D29 (2026-12-14):** implementation started with Phase 1. | 2026-11-27 |
+| D2 | The current UI design (`templates/index.html`, `static/style.css`, `static/app.js`) is taken as a **visual sample only** — layout, navigation, colour language, panel shapes. | 2026-11-27 |
+| D3 | Everything beyond that visual reference is built from scratch following §5 (processing workflow), §6 (collections), §7 (stack) and §9 (phases). No Flask, no Bootstrap, no MySQL, no SQLite, no vanilla JS carries into the target system. | 2026-11-27 |
+| D4 | **Unnecessary files are deleted, not carried.** Removed 2026-11-27 after verifying each was orphaned: `main.py` (PyCharm boilerplate, no importer), `banking_demo.db` (0 rows, no importer), empty `uploads/` (recreated at runtime), `__pycache__/` (stale bytecode). | 2026-11-27 |
+| D5 | The repository is organised **systematically and separately** (စနစ်တကျ သီးသန့်). The UI sample is quarantined in `ui-reference/` and is not the application; no target code imports from it. | 2026-11-27 |
+| D6 | **"Local AI" means pip-installable Python packages on general-purpose CPU only.** No dedicated accelerators, no GPU servers, no inference appliances. OpenCV, PaddleOCR, PyTorch/TrOCR and the validation code are ordinary Python dependencies running on the same Ubuntu server class as §7's deployment line. It does not mean a separate AI service or a model-hosting platform. | 2026-11-27 |
+| D7 | ~~**There is no administrator role — user-side only.**~~ **RESCINDED by D9 on the same day.** Kept for history: §4.2 Administrator was deleted 2026-11-27 and restored 2026-11-27. | 2026-11-27 |
+| D8 | **The user follows the sample UI design as it is.** No redesign, no new layout language. The React frontend reproduces `ui-reference/` — sidebar sections, topbar, panels, card row, tables, modal, toast, palette and spacing — and the user gets the screens the sample already shows. §7.1's mapping table is therefore a build list, not an inspiration board. **Partly superseded by D11 (2026-12-07):** the sample is the **admin** dashboard at full scope; the General User gets a permission-reduced version of the same visual language. | 2026-11-27 |
+| D9 | **The administrator tier is restored — D7 is rescinded.** An admin dashboard is part of the system, account opening is performed by the admin only, and the admin dashboard shows every user's entries in full detail. See §4.2. *(Scope narrowed by D12: "account opening" means system user accounts only; customer bank-account records stay in the user's workflow.)* | 2026-11-27 |
+
+| # | Decision | Date |
+|---|----------|------|
+| D10 | **Authoritative customer field list (closes Q3).** `customers` and `extracted_data` use exactly eight fields: full name, NRC number, date of birth, phone number, address, branch, account type, initial deposit. The earlier UI modal's three fields are a subset, not the list. See §6.1. | 2026-12-07 |
+| D11 | **Dashboard split (closes Q18).** The `ui-reference/` sample is the **admin dashboard** at full scope. The General User gets a permission-reduced version over the **same visual language** — own summary figures and own records only. No second design is needed. See §4.1, §7.1.2. | 2026-12-07 |
+| D12 | **"Account opening" means system user accounts (closes Q17, Reading A).** The admin creates and manages staff logins only. Customer bank-account opening records stay in the user's workflow: the user fills, verifies and corrects them (§5 step 8). Admin does not approve bank-account records. | 2026-12-07 |
+| D13 | **Branch is fixed to the uploader (closes Q2).** `branch` is not read from the form by OCR; it is taken from the profile of the user who uploads/submits the record. The four values remain Meiktila / Mandalay / Yangon / Naypyidaw. | 2026-12-07 |
+| D14 | **Detail view shows the original scan (closes Q19).** The admin's per-record detail view shows the scanned form image next to the extracted/verified values. The same layout serves the user's step-8 verification screen. | 2026-12-07 |
+| D15 | **Dead controls are deleted, not reproduced (closes Q16).** Any interactive control with no backend behaviour behind it is removed rather than carried as decoration. The workflow strip stays as a non-interactive status display, and "View all" becomes a working link to the user's own full list. | 2026-12-07 |
+| D16 | **Verification screen is designed from the §5 flow (closes Q15).** D8 is lifted for the step-8 screen only. It is designed from the workflow: scanned page beside the eight fields (§6.1), per-field confidence, accept/reject/correct, then save. The rest of the UI still follows the sample. | 2026-12-07 |
+| D17 | **The form corpus comes from anonymised real forms (closes the source half of Q9).** Forms are collected with customer consent and stripped of identifying fields before use. Under D18 the corpus is used for **evaluation/regression**, not training; D20 fixes its size. | 2026-12-07 |
+| D18 | **Structured-form extraction, no handwriting model (resolves R2, closes Q8).** OpenCV locates the form's field boxes. Recognition is limited to digits, checkboxes and a fixed vocabulary (branch, account type); full name and address are entered or corrected by the user. No Burmese handwriting model is trained. Human verification (§5 step 8) stays mandatory. | 2026-12-07 |
+| D19 | **Target repository tree approved (closes Q6).** The monorepo is split into `docs/`, `frontend/`, `backend/`, `ai-engine/`, `rpa/`, `infra/`, `ui-reference/` and `scripts/`. This is the Phase 1 build target; no folders are created until implementation starts. | 2026-12-07 |
+| D20 | **Evaluation corpus size fixed (closes Q9).** 200 anonymised forms, 50 per branch, reviewed by two people; 20% are double-labelled to measure agreement. The corpus is for evaluation/regression under D18, not training. | 2026-12-07 |
+| D21 | **Volume target fixed (closes R4).** The design target is 300 forms/day, with the sample's 286-form day as the reference. The §7.3 CPU calculation stands as a conservative bound; structured extraction (D18) should cost less per form. | 2026-12-07 |
+| D22 | **Account class is a `users.role` enum (closes Q13).** `users.role` holds `admin` or `user`. The `roles` collection stays in the schema for future permission bundles; it is not the source of the admin bit. | 2026-12-07 |
+| D23 | **Sections 1–2 stay reserved (closes Q1).** No content was dictated for them; the numbering is not shifted so existing references stay valid. | 2026-12-07 |
+| D24 | **The Flask sample files stay until React exists (closes Q5).** `ui-reference/app.py` and `config.py` remain so the sample renders; they are deleted with `ui-reference/` once the React frontend is in place. | 2026-12-07 |
+| D25 | **Dead environments are replaced in Phase 1 (closes Q7).** The two broken virtualenvs are deleted and recreated with Python 3.11 (compatible with the AI stack); `.idea/` is repointed then. *(Interpreter deviation recorded in D30.)* | 2026-12-07 |
+| D26 | **Evaluation samples are anonymised and deleted after use (closes R3).** Forms are stripped of identifying fields before upload, stored separately from production data, used only for evaluation/regression, and deleted when the evaluation is done. | 2026-12-07 |
+| D27 | **One form template for all branches (settles the Phase 6 template question).** All four branches use the same printed account-opening form and the same field-box layout. `branch` is a data value taken from the uploader (D13), not a separate form. A new template version is needed only if the bank changes the printed form, and it is versioned together with its field-box definition. | 2026-12-09 |
+| D28 | **The accuracy threshold is set by measurement, not guessed (settles the Phase 6 gate).** No numeric threshold is fixed yet. Phase 1.5 runs the pipeline over the 200-form corpus (D20) and reports per-field accuracy separately — field-box detection, digit fields (date of birth, phone, initial deposit) and checkbox/vocabulary (account type). The acceptance threshold is then set from that baseline and the branch's tolerance for manual correction; until it is recorded here, evaluation reports raw per-field accuracy rather than pass/fail. | 2026-12-09 |
+| D29 | **Implementation started (supersedes D1).** Phase 1 began on 2026-12-14: the D19 repository tree was created, the dead virtualenvs were removed and replaced, and baseline scaffolding was added for backend, frontend, AI engine, RPA, infrastructure and scripts. Only Phase 1 is implemented; no pipeline or business feature exists yet. | 2026-12-14 |
+| D30 | **The Phase 1 environment uses Python 3.14.8 (deviation from D25).** Python 3.11 is not installed on this machine and no installer is available offline. The environment is recreated with Python 3.11 before Phase 6 if the extraction stack requires it; the source tree is version-independent. | 2026-12-14 |
+
+### Current repository layout (after D4/D5)
+
+```
+D:\New\Bank
+├── ARCHITECTURE.md      <- this specification (authoritative)
+├── ui-reference/        <- D2 visual sample only, not the app
+│   ├── app.py           (Flask — kept only so the sample still renders)
+│   ├── config.py        (imported by app.py, so it stays inside the bundle)
+│   ├── requirements.txt
+│   ├── templates/index.html
+│   └── static/style.css, static/app.js
+├── .idea/               (PyCharm settings — repointed in Phase 1, D25)
+├── .venv/  venv/        (both broken — deleted and recreated with Python 3.11 in Phase 1, D25)
+```
+
+The current contents are the interim state: specification plus the visual sample and dead
+environments. They are not the target tree.
+
+### Target repository tree (D19, approved 2026-12-07)
+
+```
+D:\New\Bank
+├── ARCHITECTURE.md      <- this specification (authoritative)
+├── docs/                <- decisions, diagrams, runbooks
+├── frontend/            <- React + TypeScript
+├── backend/             <- FastAPI
+│   ├── app/
+│   │   ├── api/         routes and schemas
+│   │   ├── core/        config, security, permissions
+│   │   ├── models/      MongoDB documents
+│   │   ├── services/    business logic
+│   │   └── workers/     Celery tasks
+│   └── tests/
+├── ai-engine/           <- OpenCV field detection + digit/checkbox recognition
+│   ├── pipeline/        preprocessing, layout, recognition
+│   ├── models/          small local models / rules
+│   └── tests/
+├── rpa/                 <- Playwright workers
+├── infra/               <- Docker, Nginx, compose, env templates
+├── ui-reference/        <- D2 visual sample (read-only, not imported)
+└── scripts/             <- dev/ops helpers
+```
+
+This is the Phase 1 build target and was created on 2026-12-14 (D29). The `ui-reference/`
+sample stays quarantined and is never imported by target code.
+
+
+---
+
+## 1. Reserved
+
+No content was dictated for section 1; the number is kept so existing references stay valid (D23).
+
+## 2. Reserved
+
+No content was dictated for section 2; the number is kept so existing references stay valid (D23).
+
+## 3. Reports and Export
+
+The system provides:
+
+- Daily Processing Report
+- Monthly Processing Report
+- User Activity Report
+- Extraction Accuracy Report
+- RPA Success and Failure Report
+- Export to Excel
+- Export to PDF
+
+---
+
+## 4. User Permissions
+
+The system must support multiple users, with two account classes — administrator and user
+(D9). The Administrator section below was deleted by D7 on 2026-11-27 and **restored the same
+day by D9**; the items marked *new* were added with the restoration. The account class is stored
+as `users.role` (`admin` / `user`) — D22.
+
+### 4.1 General User
+
+- View their own registered records only (D11). Other users' records are not visible to a
+  General User.
+- View their own processing summaries — counts and status of the records they submitted
+  (D11).
+- View their own record details.
+- Edit only their own records (D11).
+- Cannot edit other users' records.
+- Cannot delete other users' records.
+- Cannot create or manage accounts; the admin does that (D12).
+
+### 4.2 Administrator
+
+- Manage users. *(covers creating system user accounts — D12)*
+- Assign `users.role` (`admin` / `user`, D22). The `roles` permission bundles are reserved for
+  future use; no permission list is defined yet.
+- View system-wide statistics.
+- Monitor processing activities.
+- Review audit logs.
+- **Open system user accounts — admin only** *(new, D9; scope fixed by D12)*.
+- **View every user's entries in full detail in the admin dashboard** *(new, D9)*.
+
+#### 4.2.1 Admin dashboard detail requirement
+
+"User စာရင်းသွင်းတာတွေကို admin dashboard မှာ အားလုံး အသေးစိတ်ပြချင်တယ်" — the admin sees
+**all** records registered by **all** users, **in detail**, not as aggregate counts. Two
+consequences, both now settled:
+
+- The field list is settled by D10 — the detail view shows the eight fields of §6.1 plus the
+  original scanned page next to them (D14).
+- D14 settles the layout question: **one record-detail layout** (values beside the scanned page)
+  serves both the admin's per-record view and the user's §5 step-8 verification screen. D12 fixes
+  that the **user**, not the admin, performs verification and correction.
+
+### 4.3 Data Privacy
+
+- Mask sensitive customer information when viewed by unauthorized users.
+- Enforce permissions on the backend.
+- Maintain audit logs for important actions.
+- Use soft deletion or archival rather than permanent deletion.
+- Encrypt sensitive customer data.
+- **D11 note:** because a General User sees only their own records, the masking rule now applies
+  to any surface where a non-owner can see a record (e.g. admin support views). The earlier
+  §4.1 "view all users' records" clause is superseded and Q4 is closed.
+
+
+
+---
+
+## 5. Local AI Architecture
+
+The AI processing must run locally without calling external AI APIs.
+
+### Processing workflow
+
+| # | Step | Actor |
+|---|------|-------|
+| 1 | User uploads a handwritten bank form | Frontend |
+| 2 | FastAPI receives the uploaded file | Backend |
+| 3 | OpenCV preprocesses the image and locates the field boxes of the single form template (D27) | Local AI engine |
+| 4 | Digits, checkboxes and fixed-vocabulary values are recognised (no Burmese handwriting model, D18) | Local AI engine |
+| 5 | Values are assembled per field; full name and address are entered or corrected by the user | Local AI engine / Frontend |
+| 6 | Python validation checks extracted fields | Backend |
+| 7 | Confidence scores are calculated (field detection + recognition) | Local AI engine |
+| 8 | User verifies and corrects the extracted data | Frontend (human) |
+| 9 | Approved information is saved to MongoDB Atlas | Backend |
+| 10 | RPA processes approved information | RPA worker |
+
+> **Note (D18 amendment):** the pipeline does not train a Myanmar handwriting model. OpenCV
+> locates the field boxes; only digits, checkboxes and a fixed vocabulary (branch, account type)
+> are recognised. Full name and address are entered or corrected by the user at step 8. Accuracy
+> is still evaluated on actual bank form samples.
+
+### Form template and evaluation gate (D27, D28)
+
+**One form template (D27).** All four branches use the same printed account-opening form and the
+same field-box layout. `branch` is a data value taken from the uploader's profile (D13), not a
+separate form. OpenCV therefore defines the field boxes once; a new template version is needed
+only if the bank changes the printed form, and it is versioned together with its field-box
+definition.
+
+**Accuracy is gated by measurement (D28).** No numeric threshold is fixed yet — the owner does
+not have a figure to dictate. Phase 1.5 runs the pipeline over the 200-form corpus (D20) and
+reports per-field accuracy separately: field-box detection, digit fields (date of birth, phone,
+initial deposit) and checkbox/vocabulary (account type). The acceptance threshold is set from the
+measured baseline and the branch's tolerance for manual correction; until it is recorded here, the
+evaluation reports raw per-field accuracy rather than pass/fail.
+
+---
+
+## 6. Database Collections
+
+MongoDB Atlas is used with the following collections:
+
+| # | Collection | Purpose (from this specification) |
+|---|------------|-----------------------------------|
+| 1 | `users` | system user accounts (§4) |
+| 2 | `roles` | permission bundles assigned to accounts; managed by the admin (§4.2). Kept for future use — the admin/user class itself is `users.role` (D22). |
+| 3 | `customers` | approved customer records (§5 step 9) |
+| 4 | `bank_forms` | uploaded form images/references (§5 step 1) |
+| 5 | `extracted_data` | recognised field values + per-field confidence (§5 steps 5–7); free-text fields hold the user's entry (D18) |
+| 6 | `verification_logs` | human verification and correction events (§5 step 8) |
+| 7 | `processing_status` | per-job pipeline state (§5 steps 2–10) |
+| 8 | `rpa_logs` | RPA execution results (§5 step 10, §3 RPA report) |
+| 9 | `audit_logs` | important user actions (§4.3, §8); reviewed by the admin (§4.2) |
+| 10 | `notifications` | system notices; the event list is still to be defined, so the bell stays deleted until it exists (D15) |
+
+### 6.1 Authoritative `customers` / `extracted_data` fields (D10, closes Q3)
+
+The eight fields below are the complete field list for both collections. `customers` stores the
+verified values; `extracted_data` stores the same eight fields with a per-field confidence score
+(§5 step 7). `bank_forms` keeps the source image that produced them. "Source" reflects D18 — only
+digits, checkboxes and a fixed vocabulary are machine-recognised; free text is entered or
+corrected by the user.
+
+| # | Field | Type / allowed values | Source |
+|---|-------|----------------------|--------|
+| 1 | `full_name` | text | entered/corrected by the user (D18) |
+| 2 | `nrc_number` | text | digit groups recognised; non-digit characters entered/corrected by the user (D18) |
+| 3 | `date_of_birth` | date | digit recognition (D18) |
+| 4 | `phone_number` | text | digit recognition (D18) |
+| 5 | `address` | text | entered/corrected by the user (D18) |
+| 6 | `branch` | Meiktila / Mandalay / Yangon / Naypyidaw | fixed to the uploading user's branch, not read from the form (D13) |
+| 7 | `account_type` | Savings / Current | checkbox / fixed-vocabulary recognition (D18) |
+| 8 | `initial_deposit` | number (MMK) | digit recognition (D18) |
+
+The Add-Customer modal in the sample currently has only name, branch and account type; under D10
+it must be extended to all eight fields when the step-8 verification screen is built.
+
+### 6.2 Field automation matrix (D18)
+
+This is the per-field contract Phase 6 implements. It follows directly from D18's limit — digits,
+checkboxes and a fixed vocabulary only. The field boxes come from the single form template
+(D27); accuracy is judged by the measurement rule in §5 (D28).
+
+| Field | Machine step | Human step at §5 step 8 |
+|-------|--------------|--------------------------|
+| `full_name` | none | type or correct |
+| `nrc_number` | recognise the digit groups | type the script characters (e.g. the NRC type letters) and confirm the digits |
+| `date_of_birth` | recognise digits | correct if misread |
+| `phone_number` | recognise digits | correct if misread |
+| `address` | none | type or correct |
+| `branch` | taken from the uploader's profile (D13) | displayed read-only |
+| `account_type` | read the checkbox / fixed vocabulary | correct if needed |
+| `initial_deposit` | recognise digits | correct if misread |
+
+If a Burmese recognition model is ever added (path D in §7.4.2, currently excluded), the two
+`none` rows become automatic; until then they stay manual.
+
+---
+
+## 7. System Architecture
+
+| Layer | Technology |
+|-------|------------|
+| Frontend | React.js + TypeScript |
+| Backend | Python + FastAPI |
+| Database | MongoDB Atlas |
+| Local AI Engine | OpenCV + digit/checkbox/vocabulary recognition (PaddleOCR or an equivalent lightweight model for Latin digits and printed text); no TrOCR/Burmese handwriting model under D18 |
+| Task Processing | Celery + Redis |
+| RPA | Python + Playwright |
+| File Storage | MinIO / S3-compatible storage |
+| Deployment | Docker + Nginx + Ubuntu Server |
+
+### 7.1 UI baseline taken from the current sample (D2 visual reference, D8 build list)
+
+The existing screen sample is a **style and layout target, not code to extend** (D2), and under
+D8/D11 it is also the list of screens the system provides — the admin at full scope, the General
+User permission-reduced. The React + TypeScript frontend reproduces these layouts, then is built
+properly on §5/§7. What carries forward:
+
+| Existing sample surface | Role in the target system | Disposition (D15) |
+|-------------------------|---------------------------|-------------------|
+| Sidebar: Dashboard / Applications / Customers / Settings / Logout | Primary navigation | Keep; the user sees a permission-reduced set |
+| Topbar: breadcrumb, global search, notifications, profile | Workspace chrome | Search and profile stay; the notification bell and its red dot are deleted until a notification event list exists |
+| Summary cards row (Customer List, Branches, Scan New Form CTA) | §3 dashboard KPI tiles | Keep; admin sees system-wide figures, the user sees their own |
+| Branch Overview table with bars | per-branch processing view | Keep (admin) |
+| Extraction Performance panel (Forms processed, Failed jobs, Avg. processing time) | §3 extraction accuracy/throughput report | Keep; the old "OCR" label becomes "Extraction" under D18 |
+| Customer List table + search + branch filter + empty state | §4 record views | Keep; one row per record |
+| Processing Workflow strip | §5 steps 1–10, kept as the system's own self-description | Keep as a non-interactive display (D15) |
+| Applications page + status pills (Pending / In Review / Approved) | §5 step 8 verification queue | Keep the page; bind the pills to `processing_status`, no decorative states (D15) |
+| Add-Customer modal (name, branch, account type) | §5 step 8 correction form — only a 3-field subset | Replace with the 8-field verification screen (D10, D16) |
+| Toast notifications | §4.3 action feedback | Keep — action feedback, not a dead control |
+| Design tokens: navy/blue palette, Inter, 10px radius, single shadow | §7 frontend style contract | Keep |
+
+#### 7.1.1 Coverage check of the sample against §5 (required by D8)
+
+Because D8 fixes the sample as the build list (D11: the sample is the admin dashboard), it was
+walked against §5's ten processing steps. It covers the surroundings of the pipeline, not the
+pipeline:
+
+| §5 step | Present in the sample UI? |
+|---------|---------------------------|
+| 1 Upload handwritten form | ⚠️ button only (`Scan New Form`, `Upload Form`) — no picker, no drag-drop, no preview |
+| 2 FastAPI receives file | backend, not a screen |
+| 3 OpenCV preprocess | ❌ nothing |
+| 4 Recognise digits/checkboxes/vocabulary (D18) | ❌ nothing |
+| 5 Assemble extracted fields; free text entered by user (D18) | ❌ nothing |
+| 6 Python validation | ❌ nothing |
+| 7 Confidence scores calculated | ❌ **no element in the sample displays a confidence value** |
+| 8 **User verifies and corrects** | ❌ **the screen this step needs does not exist.** The nearest thing is the Add New Customer modal (name, branch, account type) — no form image alongside it, no per-field confidence, no accept/reject action, and its three fields are only a subset of the eight customer fields now fixed by D10 (§6.1) |
+| 9 Approved data saved to Atlas | ⚠️ implied by the customer table |
+| 10 RPA processes approved records | ⚠️ Applications page status pills (Pending / In Review / Approved) carry no RPA outcome |
+
+**Consequence:** D8 pins roughly half of §5. Steps 3–8 — the reason the system exists — have no
+design in the sample to copy. **D16 resolves step 8:** D8 is lifted for that screen, so it is
+designed from the §5 flow (scanned page, eight fields, per-field confidence, accept/reject). Steps
+3–7 are backend stages, not screens.
+
+#### 7.1.2 The "Admin" strings in the sample — resolved by D9 and D11
+
+D7 deleted the administrator role and D8 said reproduce the sample, which put three visible
+strings in conflict. D9 restored the admin tier, and D11 then made the sample the **admin**
+dashboard at full scope. The wording is therefore legitimate as written, and the question is no
+longer "whose screen is this":
+
+| Location in `ui-reference/templates/index.html` | Text | Legitimate for |
+|-------------------------------------------------|------|-----------------|
+| Topbar profile | avatar `AD`, label `Admin` | admin |
+| Settings field label | `Administrator name` | admin |
+| Settings field value | `Admin` (readonly) | admin |
+| Summary row | 286 forms processed, 8 failed, avg 24 sec, 4-branch overview | admin (system-wide) |
+
+→ **Resolved by D11 (2026-12-07):** the sample is the **admin dashboard** at full scope. The
+General User gets a permission-reduced version of the **same visual language** — own summary
+figures and own records only — so no second design is needed.
+
+
+### 7.2 Stack differences from the current sample (recorded, not yet acted on)
+
+| Concern | Current sample | This specification |
+|---------|----------------|--------------------|
+| Backend framework | Flask | FastAPI |
+| Frontend | Jinja template + Bootstrap + vanilla JS | React.js + TypeScript |
+| Database | `config.py` declares MySQL (not the target); no SQLite file remains (removed by D4) | MongoDB Atlas |
+| Job queue | none | Celery + Redis |
+| File storage | local `uploads/` folder | MinIO / S3-compatible |
+| Auth | none | users + roles (§4), backend-enforced |
+| AI | none | local OpenCV + structured field extraction (§5, D18) |
+
+### 7.3 Compute model under D6 (CPU-only, pip packages)
+
+Recorded as analysis of his ruling, not a change to it.
+
+**Throughput is not the binding constraint at the volumes this UI implies.** Using the
+sample dashboard's own figures — 286 forms processed, 24 sec average:
+
+```
+286 forms x 24 s  = 6,864 CPU-seconds/day  ≈ 1.9 CPU-hours/day
+One core available ≈ 24 CPU-hours/day      → roughly 8% utilisation
+```
+
+So a single ordinary CPU core, scheduled through Celery + Redis (§7), absorbs a full branch
+day's forms with headroom to spare. **The GPU concern raised during the audit does not apply
+to inference at this scale and is withdrawn.** It only returns if volume grows by an order of
+magnitude or if measured per-form latency turns out far above 24 s.
+
+**D21 sets the design target at 300 forms/day.** At the mock 24 s per form that is 7,200
+CPU-seconds/day ≈ 2 CPU-hours/day — about 8% of one core — so the conclusion is unchanged. Under
+D18 the real per-form cost should be lower than the mock figure.
+
+Caveat on the 24 s figure: it is a number typed into the mock UI, not a measurement. Two
+components behave very differently on CPU and must be measured, not assumed, in the Phase 1.5
+spike:
+
+| Stage | CPU behaviour to verify |
+|-------|-------------------------|
+| OpenCV preprocessing | cheap, milliseconds per page |
+| PaddleOCR detection + recognition | one forward pass per region; typically seconds per page |
+| TrOCR recognition | autoregressive **per line-crop** — a form with ~30 handwritten lines is ~30 decoder passes, which is where CPU time actually accumulates |
+
+Under D18 the TrOCR row is no longer used; it is kept as analysis of the rejected option. The
+remaining CPU cost is field detection plus digit/checkbox recognition, which is far cheaper.
+
+### 7.4 Open risks created by D6
+
+These are consequences of "pip packages, no dedicated hardware". R1 is verified, R2 is resolved by
+D18 (structured extraction), R3 is closed by D26 and R4 is set by D21 (300 forms/day).
+
+| # | Risk | Status |
+|---|------|--------|
+| R1 | **Myanmar-script model availability.** Installing the packages does not by itself buy Burmese literacy. | **VERIFIED 2026-11-27 — no off-the-shelf Burmese model exists.** See §7.4.1. Bypassed by D18: no model is trained. |
+| R2 | **Training compute vs D6 — re-opened by the owner (2026-12-07).** An earlier draft anticipated fine-tuning an OCR model on a custom Myanmar dataset. Inference on CPU is fine; *training* on CPU is generally impractical. The owner ruled that the question **cannot be solved by CPU/GPU capacity alone**. See §7.4.2. | **Resolved by D18 — structured extraction; no training** |
+| R3 | **Evaluation-sample privacy conflict.** The 200-form evaluation corpus (D20) is still real customer data (NRC numbers, addresses, phone, deposits). §4.3 masking/encryption/soft-deletion and §8 "form images must be protected" apply to it. | **Closed by D26 — anonymise, store separately, delete after evaluation** |
+| R4 | **Volume target.** The design target is 300 forms/day (D21); CPU-only is adequate at that level. §3's Daily/Monthly Processing Report will confirm actual volume and show when more headroom is needed. | **Set by D21 — 300 forms/day** |
+
+#### 7.4.1 Verification result for R1
+
+Shell network is blocked on this machine (curl to github.com, raw.githubusercontent.com,
+codeload and PyPI all returned `000`), so this was verified through a CDN mirror of the
+upstream language document plus targeted searches.
+
+**PaddleOCR PP-OCRv5 — the 106-language recognition list:**
+
+| Southeast Asian script | In the official list? |
+|------------------------|-----------------------|
+| Thai | ✅ present |
+| Vietnamese | ✅ present |
+| Malay | ✅ present |
+| Indonesian | ✅ present |
+| Lao | ❌ absent |
+| Khmer | ❌ absent |
+| **Burmese / Myanmar** | ❌ **absent** |
+
+Two conclusions follow, and they point in opposite directions:
+
+1. **Good news — this is a data problem, not an engine problem.** PaddleOCR already ships a
+   working non-Latin Southeast Asian script model (Thai). The architecture can be fine-tuned
+   onto Myanmar script; nothing about the package forbids it. D6 ("pip packages only") is
+   therefore compatible with a Burmese model **existing**, just not with one being *downloaded*.
+2. **Bad news — the model must be made, not installed.** A Myanmar recognition model has to be
+   trained on labelled Burmese samples, which puts §5's note ("may require a custom dataset and
+   fine-tuning") on the critical path rather than as a contingency, and re-opens R2 (training
+   compute) and R3 (training-data privacy).
+
+Independent corroboration:
+
+- **TrOCR has no Burmese checkpoint.** Community fine-tunes exist per-script — Cyrillic
+  handwriting (`trocr-handwritten-cyrillic`, `trocr-large-handwritten-ru`) — which is the exact
+  pattern a Burmese effort would have to repeat.
+- TrOCR processes **one cropped text line at a time**, so a production pipeline additionally
+  needs line segmentation — reinforcing §7.3's note that TrOCR is where CPU time accumulates.
+- A Myanmar AI community thread reports trying PaddleOCR and simpleHTR on Burmese handwriting
+  and getting only isolated-character recognition, not connected script.
+- **Notable constraint tension:** Google Cloud Vision *does* list Myanmar (`my` / `Mymr`) among
+  its supported languages. The one mainstream OCR service that handles Myanmar out of the box
+  is precisely an external cloud AI API, which §8 forbids. Recorded as a consequence of the
+  requirements, not as a proposal to change them.
+
+**Superseded on 2026-12-07 by D18:** the pipeline no longer needs a Burmese handwriting model —
+only digits, checkboxes and a small vocabulary are recognised, and free text is entered by the
+user. R1's finding stays true, but model-building is off the critical path.
+
+#### 7.4.2 R2 re-evaluation — no compute-only answer
+
+On 2026-12-07 the owner ruled that R2 must not be answered by "buy CPU/GPU time": hardware alone
+does not solve it. An alternative extraction method has to be chosen. **D18 selects path A.**
+Paths B and C remain fallbacks if A proves insufficient; path D is excluded by the owner's ruling.
+
+| Path | What it means | Trade-off |
+|------|---------------|-----------|
+| **A. Structured-form extraction — selected by D18** | OpenCV locates the field boxes of the single form template (D27); recognition is limited to digits, checkboxes and a small fixed vocabulary (branch, account type). Name/address are typed or corrected. | No Myanmar handwriting model needed; CPU-only. Scope shrinks from "read any handwriting" to "read the constrained fields". |
+| **B. Existing Burmese engine + human verification** | Use an off-the-shelf engine with Burmese support (e.g. Tesseract's `mya` model — availability to be confirmed on the target machine) and let §5 step 8 correct the output. | No training. Handwriting accuracy is expected to be poor; the human does most of the work. |
+| **C. Community / partner model** | Obtain a pre-trained Burmese handwriting model from a university or open-source community, with a licence review and an accuracy test. | No training compute, but availability, licence and quality are unverified; this machine's network is blocked, so it cannot be checked here. |
+| **D. Fine-tune an existing model** | Transfer-learn from PaddleOCR Thai/Vietnamese or a Cyrillic TrOCR checkpoint on a small labelled set. | Best accuracy ceiling, but it is still training and therefore still needs the compute the owner has ruled out. |
+
+A is selected, but Phase 1.5 still has to measure it on real form samples; if it falls short, B/C
+are the fallbacks. Any path that keeps a "confidence score" (§5 step 7) must still produce one —
+A can score field detection and digit recognition, B can use the engine's own confidence.
+
+---
+
+## 8. Important Requirements
+
+- No external Cloud AI APIs.
+- All OCR and AI inference must run locally.
+- MongoDB Atlas is used as the cloud database.
+- Customer form images and extracted information must be protected.
+- Extracted data must be verified by an authorized human before RPA execution.
+- RPA must process approved records only.
+- All important user actions must be recorded in audit logs.
+- The backend must enforce user permissions.
+- The system must support multiple concurrent users.
+- The architecture should support future AI model improvements.
+
+---
+
+## 9. Development Phases
+
+| Phase | Scope |
+|-------|-------|
+| 1 | Project Setup and Architecture — target tree (D19) and scaffold created 2026-12-14 (D29). |
+| 2 | MongoDB Atlas Connection and Database Design |
+| 3 | User Authentication and Authorization |
+| 4 | Dashboard and User Management — **consistent again after D9**: user management belongs to the admin (§4.2). Admin dashboard specified by D11; the user dashboard is its permission-reduced variant. |
+| 5 | Form Upload and File Management |
+| 6 | Image Preprocessing and Structured Field Extraction — OpenCV field detection on the single form template (D27) + digits/checkbox/vocabulary recognition; no Burmese handwriting model (D18); acceptance gate measured in Phase 1.5 (D28) |
+| 7 | AI Field Extraction and Validation |
+| 8 | Human Verification and Approval |
+| 9 | RPA Banking Software Integration |
+| 10 | Reporting, Security Testing and Deployment |
+
+---
+
+## 10. Final Goal
+
+Build a secure, scalable, multi-user, web-based AI system that can automatically recognize
+the structured fields of handwritten bank account opening forms (digits, checkboxes, fixed
+vocabulary), extract customer information with human entry/correction for free text, allow
+human verification, store approved records in MongoDB Atlas, and automate data entry into
+authorized banking software.
+
+The system must use open-source local AI packages and models without depending on paid
+external Cloud AI APIs.
+
+---
+
+## Question log (all closed)
+
+Decisions live in the binding table above. This section keeps the history: each item is marked
+with the decision that closed it. (Resolved by D2/D3: keep the Flask sample or rewrite in place.
+Resolved by D4/D5: the dead files and where the UI sample lives. Resolved by D10–D26: customer
+fields, dashboards, account-opening scope, branch source, detail-view image, dead controls,
+verification screen, dataset source and size, structured extraction, repo tree, volume target,
+roles model, reserved sections, sample retention, environment cleanup and evaluation-data policy.)
+
+**No owner-decisions remain open as of v2.1 (2026-12-14).** Implementation is underway in
+Phase 1 (D29). The form template is settled by D27; the numeric accuracy threshold is
+deliberately deferred to the Phase 1.5 measurement (D28).
+
+1. ~~**Sections 1 and 2** of this specification were not dictated.~~ **Closed by D23
+   (2026-12-07)** — both stay reserved and the numbering does not shift.
+2. ~~**`branch` field source.**~~ **Closed by D13 (2026-12-07)** — branch is fixed to the
+   uploading user's branch; it is not OCR'd from the form.
+3. ~~**`customers` field list.**~~ **Closed by D10 (2026-12-07)** — the eight fields are
+   authoritative: full name, NRC, date of birth, phone, address, branch, account type and
+   initial deposit. See §6.1.
+4. ~~**§4.1 vs §4.3.**~~ **Closed by D11 (2026-12-07)** — a General User sees only their own
+   records, so no masking question arises between users. §4.3 masking stays as defence in depth
+   for any surface where a non-owner can see a record.
+5. ~~**`ui-reference/app.py` and `config.py`.**~~ **Closed by D24 (2026-12-07)** — they stay
+   until the React frontend exists, then are deleted with `ui-reference/`.
+6. ~~**Target repository tree.**~~ **Closed by D19 (2026-12-07)** — monorepo split into
+   `docs/`, `frontend/`, `backend/`, `ai-engine/`, `rpa/`, `infra/`, `ui-reference/` and
+   `scripts/`. See the target tree above.
+7. ~~**`.idea/`, `.venv/`, `venv/`.**~~ **Closed by D25 (2026-12-07)** — the broken
+   virtualenvs are deleted and recreated with Python 3.11 in Phase 1; `.idea/` is repointed then.
+8. ~~**A Myanmar model is now a required component, not a contingency (R1 verified).**~~ **Closed
+   by D18 (2026-12-07)** — no Burmese handwriting model is trained. Phase 6 becomes structured
+   field extraction (OpenCV + digits/checkboxes/vocabulary).
+9. ~~**Dataset ownership and size.**~~ **Closed by D17 and D20 (2026-12-07)** — 200 anonymised
+   real forms (50 per branch), two reviewers, 20% double-labelled. Used for evaluation/regression,
+   not training (D18).
+
+### Consequences of D7 (admin removed) — closed by D9
+
+Kept as a record; each was answered by restoring the administrator tier.
+
+10. ~~**Who creates user accounts?**~~ **Closed by D9** — the admin, via §4.2 "manage users".
+11. ~~**Who reviews the audit logs?**~~ **Closed by D9** — the admin, via §4.2 "review audit
+    logs". §6's `audit_logs` row now points at that reader.
+12. ~~**Does "monitor processing activities" survive?**~~ **Closed by D9** — it returned with
+    §4.2.
+13. ~~**`roles` with one account class.**~~ **Closed by D9** — two account classes exist again.
+    The *admin* question is **closed by D22**: it is a `users.role` enum, not a `roles` row or a
+    boolean.
+
+### Consequences of D8 (sample UI is the build list) — closed
+
+14. ~~**The three "Admin" strings.**~~ — **superseded by D9**; the wording is valid again. Folded
+    into question 18, which D11 closed: the sample is the admin dashboard, so the strings stay as
+    written.
+15. ~~**§5 steps 3–8 have no design to copy.**~~ **Closed by D16 (2026-12-07)** — D8 is lifted
+    for the step-8 screen only; it is designed from the §5 flow (scanned page, eight fields,
+    per-field confidence, accept/reject/correct).
+16. ~~**Controls in the sample with nothing behind them.**~~ **Closed by D15 (2026-12-07)** —
+    dead interactive controls are deleted, not reproduced. The workflow strip remains as a
+    non-interactive display; "View all" links to the user's own full list.
+
+### New items opened by D9 — closed
+
+17. ~~**"အကောင့်ဖွင့်တာ လဲ admin ကပဲ လုပ်မယ်" — which "account"?**~~ **Closed by D12
+    (2026-12-07) — Reading A.** The admin creates and manages system user accounts only.
+    Customer bank-account records remain the user's workflow: the user fills, verifies and
+    corrects them (§5 step 8), and the admin does not approve those records.
+18. ~~**Is `ui-reference/` the admin design or the user design?**~~ **Closed by D11
+    (2026-12-07)** — it is the admin dashboard at full scope. The General User gets a
+    permission-reduced version of the same visual language (own summary, own records only).
+19. ~~**"အားလုံး အသေးစိတ်" — form image in the detail view.**~~ **Closed by D14 (2026-12-07)** —
+    the detail view shows the original scanned page next to the extracted/verified values.
+
+
+
+
+

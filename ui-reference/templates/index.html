@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenFlow AI | Banking Automation</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css"
+    />
+    <link rel="stylesheet"
+      href="{{ url_for('static', filename='style.css') }}">
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#">
+          <span class="brand-mark"><i class="bi bi-waves"></i></span>
+          <span
+            ><strong>OpenFlow AI</strong><small>Banking Automation</small></span
+          >
+        </a>
+
+        <nav class="side-nav">
+          <a class="nav-link active" href="#dashboard" data-page="dashboard"
+            ><i class="bi bi-house-door-fill"></i><span>Dashboard</span></a
+          >
+          <a class="nav-link" href="#applications" data-page="applications"
+            ><i class="bi bi-file-earmark-text-fill"></i
+            ><span>Applications</span><span class="nav-count">12</span></a
+          >
+          <a class="nav-link" href="#customers" data-page="customers"
+            ><i class="bi bi-people-fill"></i><span>Customers</span></a
+          >
+          <a class="nav-link" href="#settings" data-page="settings"
+            ><i class="bi bi-gear-fill"></i><span>Settings</span></a
+          >
+          <a class="nav-link" href="#" id="logoutBtn"
+            ><i class="bi bi-box-arrow-right"></i><span>Logout</span></a
+          >
+        </nav>
+
+        <div class="sidebar-bottom">
+          <div class="sidebar-wave"></div>
+          <p>Smarter Processing<br />Brighter Banking</p>
+        </div>
+      </aside>
+
+      <main class="main-area">
+        <header class="topbar">
+          <button class="mobile-menu" id="menuToggle" aria-label="Open menu">
+            <i class="bi bi-list"></i>
+          </button>
+          <div class="breadcrumb-text">
+            <span>Workspace</span><i class="bi bi-chevron-right"></i
+            ><strong id="breadcrumbPage">Dashboard</strong>
+          </div>
+          <div class="top-actions">
+            <div class="top-search">
+              <i class="bi bi-search"></i
+              ><input
+                id="globalSearch"
+                type="search"
+                placeholder="Search customers..."
+              />
+            </div>
+            <button
+              class="icon-btn notification-btn"
+              aria-label="Notifications"
+            >
+              <i class="bi bi-bell"></i><span></span>
+            </button>
+            <div class="profile">
+              <div class="avatar">AD</div>
+              <span>Admin</span><i class="bi bi-chevron-down"></i>
+            </div>
+          </div>
+        </header>
+
+        <section class="content-area" id="dashboardPage">
+          <div class="page-heading">
+            <div>
+              <div class="heading-line">
+                <h1>Dashboard</h1>
+                <span class="demo-badge">Demo data</span>
+              </div>
+              <p>Customer management and document processing.</p>
+            </div>
+            <button class="btn btn-primary add-mobile" id="addCustomerTop">
+              <i class="bi bi-plus-lg me-2"></i>Scan new Form
+            </button>
+          </div>
+
+          <div class="row g-3 summary-row">
+            <div class="col-xl-4 col-md-6">
+              <div class="stat-card">
+                <div class="stat-icon blue-soft">
+                  <i class="bi bi-people-fill"></i>
+                </div>
+                <div>
+                  <span class="stat-label">Customer List</span
+                  ><strong>1,250</strong><small>customers</small>
+                </div>
+              </div>
+            </div>
+            <div class="col-xl-4 col-md-6">
+              <div class="stat-card">
+                <div class="stat-icon purple-soft">
+                  <i class="bi bi-buildings-fill"></i>
+                </div>
+                <div>
+                  <span class="stat-label">Branches</span><strong>4</strong
+                  ><small>branches</small>
+                </div>
+              </div>
+            </div>
+            <div class="col-xl-4 col-12">
+              <button class="add-card" id="addCustomerCard">
+                <span class="add-circle"><i class="bi bi-plus-lg"></i></span
+                ><span
+                  ><strong>Scan New Form</strong
+                  ><small>Upload a scanned customer form</small></span
+                >
+              </button>
+            </div>
+          </div>
+
+          <div class="row g-3 mt-0">
+            <div class="col-xl-6">
+              <div class="panel h-100">
+                <div class="panel-heading"><h2>Branch Overview</h2></div>
+                <div class="table-responsive">
+                  <table class="table branch-table mb-0">
+                    <thead>
+                      <tr>
+                        <th>Branch</th>
+                        <th>Customers</th>
+                        <th class="bar-cell"></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>Meiktila</td>
+                        <td>450</td>
+                        <td>
+                          <div class="progress">
+                            <div class="progress-bar" style="width: 68%"></div>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>Mandalay</td>
+                        <td>350</td>
+                        <td>
+                          <div class="progress">
+                            <div class="progress-bar" style="width: 48%"></div>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>Yangon</td>
+                        <td>300</td>
+                        <td>
+                          <div class="progress">
+                            <div class="progress-bar" style="width: 40%"></div>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>Naypyidaw</td>
+                        <td>150</td>
+                        <td>
+                          <div class="progress">
+                            <div class="progress-bar" style="width: 21%"></div>
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div class="col-xl-6">
+              <div class="panel h-100">
+                <div class="panel-heading"><h2>OCR Performance</h2></div>
+                <div class="ocr-stats">
+                  <div class="ocr-item">
+                    <span class="ocr-icon blue-soft"
+                      ><i class="bi bi-file-earmark-richtext"></i></span
+                    ><small>Forms processed</small><strong>286</strong>
+                  </div>
+                  <div class="ocr-item">
+                    <span class="ocr-icon red-soft"
+                      ><i class="bi bi-exclamation-circle-fill"></i></span
+                    ><small>Failed jobs</small><strong>8</strong>
+                  </div>
+                  <div class="ocr-item">
+                    <span class="ocr-icon blue-soft"
+                      ><i class="bi bi-clock-fill"></i></span
+                    ><small>Avg. processing time</small><strong>24 sec</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel customer-panel mt-3" id="customerSection">
+            <div class="customer-heading">
+              <h2>Customer List</h2>
+              <div class="customer-tools">
+                <div class="table-search">
+                  <i class="bi bi-search"></i
+                  ><input
+                    id="customerSearch"
+                    type="search"
+                    placeholder="Search customers..."
+                  />
+                </div>
+                <select class="form-select branch-filter" id="branchFilter">
+                  <option value="all">All branches</option>
+                  <option>Meiktila</option>
+                  <option>Mandalay</option>
+                  <option>Yangon</option>
+                  <option>Naypyidaw</option>
+                </select>
+              </div>
+              <a href="#customers" class="view-all" id="viewAll"
+                >View all <i class="bi bi-arrow-right"></i
+              ></a>
+            </div>
+            <div class="table-responsive">
+              <table class="table customer-table mb-0">
+                <thead>
+                  <tr>
+                    <th>Customer ID</th>
+                    <th>Name</th>
+                    <th>Branch</th>
+                    <th>Account Type</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+               <tbody id="customerTableBody">
+    <!-- Customer data will load from database -->
+</tbody>
+              </table>
+              <div class="empty-state d-none" id="emptyState">
+                No matching customers found.
+              </div>
+            </div>
+          </div>
+
+          <div class="panel workflow-panel mt-3">
+            <div class="panel-heading"><h2>Processing Workflow</h2></div>
+            <div class="workflow">
+              <div class="workflow-step">
+                <span class="step-icon"
+                  ><i class="bi bi-cloud-arrow-up-fill"></i></span
+                ><strong>Upload</strong><small>Receive forms</small>
+              </div>
+              <i class="bi bi-arrow-right workflow-arrow"></i>
+              <div class="workflow-step">
+                <span class="step-icon"
+                  ><i class="bi bi-file-earmark-text-fill"></i></span
+                ><strong>OCR</strong><small>Extract text</small>
+              </div>
+              <i class="bi bi-arrow-right workflow-arrow"></i>
+              <div class="workflow-step">
+                <span class="step-icon"
+                  ><i class="bi bi-shield-fill-check"></i></span
+                ><strong>Validation</strong><small>Format checks</small>
+              </div>
+              <i class="bi bi-arrow-right workflow-arrow"></i>
+              <div class="workflow-step">
+                <span class="step-icon"><i class="bi bi-person-fill"></i></span
+                ><strong>Staff Review</strong><small>Human verification</small>
+              </div>
+              <i class="bi bi-arrow-right workflow-arrow"></i>
+              <div class="workflow-step">
+                <span class="step-icon"><i class="bi bi-check-lg"></i></span
+                ><strong>Approval</strong><small>Approve application</small>
+              </div>
+              <i class="bi bi-arrow-right workflow-arrow"></i>
+              <div class="workflow-step">
+                <span class="step-icon"><i class="bi bi-robot"></i></span
+                ><strong>RPA Entry</strong><small>Sandbox data entry</small>
+              </div>
+              <i class="bi bi-arrow-right workflow-arrow"></i>
+              <div class="workflow-step">
+                <span class="step-icon completed"
+                  ><i class="bi bi-flag-fill"></i></span
+                ><strong>Completed</strong><small>Process finished</small>
+              </div>
+            </div>
+          </div>
+          <footer class="footer">
+            <span>© 2026 OpenFlow AI. All rights reserved.</span
+            ><span>Sandbox environment / Sample data only</span>
+          </footer>
+        </section>
+
+        <section
+          class="content-area secondary-page d-none"
+          id="applicationsPage"
+        >
+          <div class="page-heading">
+            <div>
+              <h1>Applications</h1>
+              <p>Review and manage account opening applications.</p>
+            </div>
+            <button class="btn btn-primary" id="uploadFormBtn">
+              <i class="bi bi-upload me-2"></i>Upload Form
+            </button>
+          </div>
+          <div class="panel p-3">
+            <div
+              class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"
+            >
+              <h2 class="mb-0">Recent Applications</h2>
+              <span class="status-pill pending">Pending review: 12</span>
+            </div>
+            <div class="table-responsive">
+              <table class="table customer-table">
+                <thead>
+                  <tr>
+                    <th>Application ID</th>
+                    <th>Customer</th>
+                    <th>Branch</th>
+                    <th>Submitted</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>APP-1001</td>
+                    <td>Aung Aung</td>
+                    <td>Meiktila</td>
+                    <td>17 Nov 2026</td>
+                    <td><span class="status-pill pending">Pending</span></td>
+                  </tr>
+                  <tr>
+                    <td>APP-1002</td>
+                    <td>Su Su</td>
+                    <td>Mandalay</td>
+                    <td>16 Nov 2026</td>
+                    <td><span class="status-pill review">In Review</span></td>
+                  </tr>
+                  <tr>
+                    <td>APP-1003</td>
+                    <td>Ko Ko</td>
+                    <td>Yangon</td>
+                    <td>15 Nov 2026</td>
+                    <td><span class="status-pill approved">Approved</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="content-area secondary-page d-none" id="customersPage">
+          <div class="page-heading">
+            <div>
+              <h1>Customers</h1>
+              <p>Browse registered customer records.</p>
+            </div>
+            <button class="btn btn-primary" id="addCustomerPage">
+              <i class="bi bi-plus-lg me-2"></i>Add Customer
+            </button>
+          </div>
+          <div class="panel p-3">
+            <h2>Customer Directory</h2>
+            <p class="text-muted mb-0">
+              Use the Dashboard customer list to search and filter the sample
+              records.
+            </p>
+          </div>
+        </section>
+
+        <section class="content-area secondary-page d-none" id="settingsPage">
+          <div class="page-heading">
+            <div>
+              <h1>Settings</h1>
+              <p>Manage your workspace preferences.</p>
+            </div>
+          </div>
+          <div class="panel settings-panel">
+            <h2>Account Settings</h2>
+            <label class="form-label mt-3">Administrator name</label
+            ><input class="form-control" value="Admin" readonly /><label
+              class="form-label mt-3"
+              >Workspace</label
+            ><input
+              class="form-control"
+              value="OpenFlow AI Banking Automation"
+              readonly
+            />
+            <p class="text-muted small mt-3 mb-0">
+              Demo interface. Settings are not connected to a live account.
+            </p>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="modal fade" id="customerModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <div>
+              <h5 class="modal-title" id="customerModalTitle">
+                Add New Customer
+              </h5>
+              <p class="text-muted small mb-0">
+                Enter customer information below.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+            ></button>
+          </div>
+          <form id="customerForm">
+            <div class="modal-body">
+              <div class="mb-3">
+                <label class="form-label">Customer Name</label
+                ><input
+                  class="form-control"
+                  id="newName"
+                  required
+                  placeholder="Enter customer name"
+                />
+              </div>
+              <div class="row">
+                <div class="col-md-6 mb-3">
+                  <label class="form-label">Branch</label
+                  ><select class="form-select" id="newBranch" required>
+                    <option value="">Select branch</option>
+                    <option>Meiktila</option>
+                    <option>Mandalay</option>
+                    <option>Yangon</option>
+                    <option>Naypyidaw</option>
+                  </select>
+                </div>
+                <div class="col-md-6 mb-3">
+                  <label class="form-label">Account Type</label
+                  ><select class="form-select" id="newType" required>
+                    <option value="">Select type</option>
+                    <option>Savings</option>
+                    <option>Current</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button
+                type="button"
+                class="btn btn-light"
+                data-bs-dismiss="modal"
+              >
+                Cancel</button
+              ><button type="submit" class="btn btn-primary">
+                Save Customer
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast-container position-fixed bottom-0 end-0 p-3">
+      <div id="appToast" class="toast" role="alert">
+        <div class="toast-header">
+          <strong class="me-auto">OpenFlow AI</strong
+          ><button
+            type="button"
+            class="btn-close"
+            data-bs-dismiss="toast"
+          ></button>
+        </div>
+        <div class="toast-body" id="toastMessage">Action completed.</div>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="js/app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+  </body>
+</html>

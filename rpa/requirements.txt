@@ -1,0 +1,2 @@
+# RPA worker dependencies (Phase 9)
+playwright>=1.47
