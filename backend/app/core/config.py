@@ -41,6 +41,24 @@ class Settings(BaseSettings):
                 "see backend/.env"
             )
 
+    # Authentication (Phase 3). Secrets, so no defaults: they come from `.env`.
+    jwt_secret: str = ""
+    jwt_algorithm: str = "HS256"
+    access_token_minutes: int = 60
+
+    # Field-level encryption of customer PII (§4.3, D32). Base64 32-byte key.
+    field_encryption_key: str = ""
+
+    def require_jwt_secret(self) -> None:
+        if not self.jwt_secret:
+            raise RuntimeError("OPENFLOW_JWT_SECRET is not configured; see backend/.env")
+
+    def require_encryption_key(self) -> None:
+        if not self.field_encryption_key:
+            raise RuntimeError(
+                "OPENFLOW_FIELD_ENCRYPTION_KEY is not configured; see backend/.env"
+            )
+
 
 @lru_cache
 def get_settings() -> Settings:

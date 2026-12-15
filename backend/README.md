@@ -17,6 +17,25 @@ RPA dispatch. Field extraction itself belongs to `../ai-engine/`.
 Authentication is Phase 3. Field-level encryption of customer data ships in Phase 3,
 before any real customer record is stored (D32).
 
+**Phase 3** — authentication and authorization (D33, D34):
+
+- `app/core/security.py` — Argon2id hashing, JWT issue/verify, password policy.
+- `app/core/permissions.py` — `get_current_user`, `require_admin`, `owner_scope`.
+- `app/core/crypto.py` — AES-256-GCM helpers for `nrc_number`, `phone_number`, `address`.
+- `app/services/users.py`, `app/services/audit.py` — repositories.
+- `app/api/auth.py` — the routes below.
+
+| Method | Path | Who | Purpose |
+|--------|------|-----|---------|
+| `POST` | `/api/auth/login` | anyone | email + password → access token |
+| `POST` | `/api/auth/logout` | authenticated | bumps `token_version`, revoking older tokens |
+| `GET` | `/api/auth/me` | authenticated | the caller's profile |
+
+Login failures return the same 401 for an unknown email and a wrong password, and are
+throttled at 5 attempts per 15 minutes per email+IP (429). Every attempt is audited.
+There is no public registration: accounts are created by an admin or with
+`../scripts/create-admin.py`.
+
 ## Configuration
 
 Copy `.env.example` to `.env`. Two layouts are supported:
@@ -32,6 +51,16 @@ OPENFLOW_MONGODB_PASSWORD='...'
 ```
 
 `.env` is git-ignored. Never commit it, and never paste its contents into an issue.
+
+Two secrets are generated for you by `../scripts/new-secret.py`:
+
+| Variable | Purpose |
+|----------|---------|
+| `OPENFLOW_JWT_SECRET` | signs access tokens |
+| `OPENFLOW_FIELD_ENCRYPTION_KEY` | base64 32-byte AES key for customer PII (D32) |
+
+The encryption key decrypts stored customer data; rotating it makes existing ciphertext
+unreadable, so it is set once and backed up with the database.
 
 ## Commands
 
@@ -50,6 +79,12 @@ OPENFLOW_MONGODB_PASSWORD='...'
 
 # check the connection only
 ..\.venv\Scripts\python.exe ..\scripts\check-db.py
+
+# generate the two secrets, if `.env` does not have them yet
+..\.venv\Scripts\python.exe ..\scripts\new-secret.py
+
+# create the first administrator (password is asked for, not echoed)
+..\.venv\Scripts\python.exe ..\scripts\create-admin.py --email admin@example.com --name "Admin" --branch Yangon
 ```
 
 ## Layout

@@ -2,7 +2,7 @@
 
 **Status:** Authoritative specification — dictated by the product owner.
 **Documented:** 2026-11-27
-**Revision:** v2.2 (2026-12-15 — D31–D32: Atlas connected, schema and indexes defined)
+**Revision:** v2.3 (2026-12-15 — D33–D34: authentication, authorization and PII encryption)
 **Rule of this document:** This file is the reference every later change must match.
 Phase 1 began on 2026-12-14 (D29). Before that, the repository contained only this
 specification and the Flask/Bootstrap visual sample (D2), which is not the target
@@ -49,6 +49,8 @@ implementation.
 | D30 | **The Phase 1 environment uses Python 3.14.8 (deviation from D25).** Python 3.11 is not installed on this machine and no installer is available offline. The environment is recreated with Python 3.11 before Phase 6 if the extraction stack requires it; the source tree is version-independent. | 2026-12-14 |
 | D31 | **MongoDB schema conventions (settles the shape §6 left open).** MongoDB Atlas is connected (cluster `bank`, database `openflow`). Every collection carries `created_at`, `updated_at` and `deleted_at`; deletion is a timestamp, never a document removal (§4.3), and queries filter `deleted_at: null`. Mongo's `_id` stays internal: business objects also carry a string `customer_id` or `form_id` so references survive export and RPA. Money is a whole-kyat integer. Indexes are declared in `backend/app/core/schema.py` and applied by `scripts/init-db.py`, so any machine rebuilds the same database; listing indexes lead with the field the dashboard filters on and end with `created_at`, and one index per owner (`created_by` / `owner_id`) serves the D11 "own records only" scope. `processing_status` holds one document per (form, stage); `extracted_data` is unique per (form, attempt) so re-runs are recorded, not overwritten. | 2026-12-15 |
 | D32 | **Field-level encryption of customer data is delivered in Phase 3, before any real customer data exists.** §4.3 requires sensitive data to be encrypted; transport is already TLS (`mongodb+srv`). Application-level encryption of `nrc_number`, `phone_number` and `address` — with the key read from the environment, never the repository — is part of Phase 3, and no production customer record is stored until it is in place. Documents written before that point are evaluation data only (D26). | 2026-12-15 |
+| D33 | **Authentication and authorization shape (Phase 3).** Passwords are Argon2id hashes (`argon2-cffi`, at least 12 characters with letters and digits). Access tokens are HS256 JWTs valid for 60 minutes carrying `sub`, `role`, `ver`, `iat`, `exp`, `jti`; there is no refresh token until the Phase 4 UI needs one. Revocation is a version bump: `users.token_version` moves on logout and the whole account's earlier tokens stop validating, so no token blacklist is kept. A token also stops working when the account is deactivated, soft-deleted, or its role changes. Authorization is a pair of FastAPI dependencies (`get_current_user`, `require_admin`) and listing queries are filtered by `owner_scope`, which returns `{}` for an admin and `{created_by: <id>}` for a General User (D11) — filtering never happens after the fact in the browser. Failed logins are throttled in-process (5 per 15 minutes per email+IP) and every attempt, success or failure, is written to `audit_logs`; Phase 10 moves the counter to Redis. A wrong password and an unknown email return the same 401, and the unknown-email path still pays for one hash verification so timing does not reveal registered addresses. | 2026-12-15 |
+| D34 | **PII encryption rollout (refines D32).** The AES-256-GCM helpers and key handling are in place from Phase 3 (`app/core/crypto.py`, key in `OPENFLOW_FIELD_ENCRYPTION_KEY`, field name bound as additional authenticated data). The customer write path — Phase 5 for the uploaded form, Phase 8 for the approved record — must encrypt `nrc_number`, `phone_number` and `address` before insert and decrypt on read. Encrypted fields are not indexed for lookup; records are found by `customer_id`. No production customer record is stored before that path exists. | 2026-12-15 |
 
 ### Current repository layout (after D4/D5)
 
@@ -507,7 +509,7 @@ A can score field detection and digit recognition, B can use the engine's own co
 |-------|-------|
 | 1 | Project Setup and Architecture — target tree (D19) and scaffold created 2026-12-14 (D29). |
 | 2 | MongoDB Atlas Connection and Database Design — connected 2026-12-15; ten collections and their indexes created in database `openflow` (D31). |
-| 3 | User Authentication and Authorization |
+| 3 | User Authentication and Authorization — login, logout, token revocation, role enforcement and PII encryption helpers delivered 2026-12-15 (D33, D34). |
 | 4 | Dashboard and User Management — **consistent again after D9**: user management belongs to the admin (§4.2). Admin dashboard specified by D11; the user dashboard is its permission-reduced variant. |
 | 5 | Form Upload and File Management |
 | 6 | Image Preprocessing and Structured Field Extraction — OpenCV field detection on the single form template (D27) + digits/checkbox/vocabulary recognition; no Burmese handwriting model (D18); acceptance gate measured in Phase 1.5 (D28) |

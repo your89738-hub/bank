@@ -5,15 +5,16 @@ forms, lets a human verify and correct them, stores approved records in MongoDB 
 and automates entry into authorised banking software.
 
 **The authoritative specification is [`ARCHITECTURE.md`](ARCHITECTURE.md).** Every change
-must match it, including the binding decisions D1–D32.
+must match it, including the binding decisions D1–D34.
 
 ## Status
 
 | Item | State |
 |------|-------|
-| Specification | v2.2 — decisions D1–D32 recorded |
-| Implementation | Phase 1 complete (2026-12-14); Phase 2 complete (2026-12-15) |
-| Database | MongoDB Atlas connected — database `openflow`, ten collections with indexes (D31) |
+| Specification | v2.3 — decisions D1–D34 recorded |
+| Implementation | Phases 1–3 done (2026-12-14 … 2026-12-15) |
+| Database | MongoDB Atlas — database `openflow`, ten collections with indexes (D31) |
+| Auth | Argon2id + JWT, admin/user roles, audit trail (D33) |
 | Scope | Structured extraction only (D18); single form template (D27) |
 | Deployment | Docker + Nginx + Ubuntu Server |
 
