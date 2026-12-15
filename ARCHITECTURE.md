@@ -2,7 +2,7 @@
 
 **Status:** Authoritative specification — dictated by the product owner.
 **Documented:** 2026-11-27
-**Revision:** v2.1 (2026-12-14 — D29–D30: Phase 1 implementation started; environment built with Python 3.14.8)
+**Revision:** v2.2 (2026-12-15 — D31–D32: Atlas connected, schema and indexes defined)
 **Rule of this document:** This file is the reference every later change must match.
 Phase 1 began on 2026-12-14 (D29). Before that, the repository contained only this
 specification and the Flask/Bootstrap visual sample (D2), which is not the target
@@ -47,6 +47,8 @@ implementation.
 | D28 | **The accuracy threshold is set by measurement, not guessed (settles the Phase 6 gate).** No numeric threshold is fixed yet. Phase 1.5 runs the pipeline over the 200-form corpus (D20) and reports per-field accuracy separately — field-box detection, digit fields (date of birth, phone, initial deposit) and checkbox/vocabulary (account type). The acceptance threshold is then set from that baseline and the branch's tolerance for manual correction; until it is recorded here, evaluation reports raw per-field accuracy rather than pass/fail. | 2026-12-09 |
 | D29 | **Implementation started (supersedes D1).** Phase 1 began on 2026-12-14: the D19 repository tree was created, the dead virtualenvs were removed and replaced, and baseline scaffolding was added for backend, frontend, AI engine, RPA, infrastructure and scripts. Only Phase 1 is implemented; no pipeline or business feature exists yet. | 2026-12-14 |
 | D30 | **The Phase 1 environment uses Python 3.14.8 (deviation from D25).** Python 3.11 is not installed on this machine and no installer is available offline. The environment is recreated with Python 3.11 before Phase 6 if the extraction stack requires it; the source tree is version-independent. | 2026-12-14 |
+| D31 | **MongoDB schema conventions (settles the shape §6 left open).** MongoDB Atlas is connected (cluster `bank`, database `openflow`). Every collection carries `created_at`, `updated_at` and `deleted_at`; deletion is a timestamp, never a document removal (§4.3), and queries filter `deleted_at: null`. Mongo's `_id` stays internal: business objects also carry a string `customer_id` or `form_id` so references survive export and RPA. Money is a whole-kyat integer. Indexes are declared in `backend/app/core/schema.py` and applied by `scripts/init-db.py`, so any machine rebuilds the same database; listing indexes lead with the field the dashboard filters on and end with `created_at`, and one index per owner (`created_by` / `owner_id`) serves the D11 "own records only" scope. `processing_status` holds one document per (form, stage); `extracted_data` is unique per (form, attempt) so re-runs are recorded, not overwritten. | 2026-12-15 |
+| D32 | **Field-level encryption of customer data is delivered in Phase 3, before any real customer data exists.** §4.3 requires sensitive data to be encrypted; transport is already TLS (`mongodb+srv`). Application-level encryption of `nrc_number`, `phone_number` and `address` — with the key read from the environment, never the repository — is part of Phase 3, and no production customer record is stored until it is in place. Documents written before that point are evaluation data only (D26). | 2026-12-15 |
 
 ### Current repository layout (after D4/D5)
 
@@ -233,6 +235,11 @@ MongoDB Atlas is used with the following collections:
 | 8 | `rpa_logs` | RPA execution results (§5 step 10, §3 RPA report) |
 | 9 | `audit_logs` | important user actions (§4.3, §8); reviewed by the admin (§4.2) |
 | 10 | `notifications` | system notices; the event list is still to be defined, so the bell stays deleted until it exists (D15) |
+
+Schema conventions — identifiers, timestamps, soft delete, index rules and the money/status
+types — are recorded in D31. The machine-readable definitions live in
+`backend/app/core/schema.py` and are applied by `scripts/init-db.py`; this table remains the
+authority for *what* each collection is for.
 
 ### 6.1 Authoritative `customers` / `extracted_data` fields (D10, closes Q3)
 
@@ -499,7 +506,7 @@ A can score field detection and digit recognition, B can use the engine's own co
 | Phase | Scope |
 |-------|-------|
 | 1 | Project Setup and Architecture — target tree (D19) and scaffold created 2026-12-14 (D29). |
-| 2 | MongoDB Atlas Connection and Database Design |
+| 2 | MongoDB Atlas Connection and Database Design — connected 2026-12-15; ten collections and their indexes created in database `openflow` (D31). |
 | 3 | User Authentication and Authorization |
 | 4 | Dashboard and User Management — **consistent again after D9**: user management belongs to the admin (§4.2). Admin dashboard specified by D11; the user dashboard is its permission-reduced variant. |
 | 5 | Form Upload and File Management |

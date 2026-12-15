@@ -1,13 +1,45 @@
 """FastAPI application entry point."""
 
-from fastapi import FastAPI
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, status
+from fastapi.responses import JSONResponse
 
 from app.core.config import settings
+from app.core.db import close_async_client, ping
 
-app = FastAPI(title=settings.app_name, version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """The MongoDB client is created lazily, so startup needs no database."""
+    yield
+    await close_async_client()
+
+
+app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 
 
 @app.get("/health", tags=["system"])
 def health() -> dict[str, str]:
-    """Readiness probe used by the frontend and by deployment checks."""
+    """Liveness probe used by the frontend and by deployment checks."""
     return {"status": "ok", "service": settings.app_name}
+
+
+@app.get("/health/db", tags=["system"])
+async def health_db() -> JSONResponse:
+    """Readiness probe for MongoDB Atlas. Never returns the connection string."""
+    try:
+        await ping()
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "unavailable",
+                "database": settings.mongodb_db,
+                "error": type(exc).__name__,
+            },
+        )
+    return JSONResponse(
+        content={"status": "ok", "database": settings.mongodb_db},
+    )

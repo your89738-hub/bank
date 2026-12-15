@@ -1,0 +1,188 @@
+"""Document shapes for the collections of §6. No database needed."""
+
+from datetime import date, timedelta
+
+import pytest
+from pydantic import ValidationError
+
+from app.models.customer import FieldConfidence
+from app.models.documents import (
+    AuditLog,
+    BankForm,
+    Customer,
+    ExtractedData,
+    Notification,
+    ProcessingStatus,
+    RpaLog,
+    User,
+    VerificationLog,
+)
+from app.models.enums import (
+    AccountType,
+    AuditAction,
+    Branch,
+    PipelineStage,
+    RpaStatus,
+    StageState,
+    UserRole,
+)
+
+OWNER_ID = "507f1f77bcf86cd799439011"
+FORM_ID = "form_2026_0001"
+CUSTOMER_ID = "cust_2026_0001"
+SHA256 = "a" * 64
+
+
+def eight_fields() -> dict[str, object]:
+    return {
+        "full_name": "Aung Aung",
+        "nrc_number": "12/ABC(N)123456",
+        "date_of_birth": date.today() - timedelta(days=365 * 30),
+        "phone_number": "09771234567",
+        "address": "No. 12, Meiktila",
+        "branch": Branch.MEIKTILA,
+        "account_type": AccountType.SAVINGS,
+        "initial_deposit": 50_000,
+    }
+
+
+def customer_payload() -> dict[str, object]:
+    return eight_fields() | {
+        "customer_id": CUSTOMER_ID,
+        "form_id": FORM_ID,
+        "created_by": OWNER_ID,
+    }
+
+
+def test_customer_carries_eight_fields_plus_metadata() -> None:
+    customer = Customer(**customer_payload())
+
+    assert customer.status.value == "approved"
+    assert customer.deleted_at is None
+    assert customer.created_at.tzinfo is not None
+
+
+def test_customer_requires_every_field() -> None:
+    payload = customer_payload()
+    payload.pop("nrc_number")
+
+    with pytest.raises(ValidationError):
+        Customer(**payload)
+
+
+def test_soft_delete_is_a_timestamp() -> None:
+    customer = Customer(**customer_payload())
+    deleted = customer.model_copy(update={"deleted_at": customer.created_at})
+
+    assert deleted.deleted_at is not None
+
+
+def test_user_role_is_the_admin_bit() -> None:
+    user = User(
+        email="admin@example.com",
+        password_hash="x",
+        full_name="Admin",
+        role=UserRole.ADMIN,
+        branch=Branch.YANGON,
+    )
+
+    assert user.role is UserRole.ADMIN
+    assert user.is_active is True
+
+
+def test_user_email_is_validated() -> None:
+    with pytest.raises(ValidationError):
+        User(email="not-an-email", password_hash="x", full_name="Admin")
+
+
+def test_bank_form_requires_a_checksum_and_storage_reference() -> None:
+    form = BankForm(
+        form_id=FORM_ID,
+        owner_id=OWNER_ID,
+        branch=Branch.MANDALAY,
+        original_filename="scan.png",
+        content_type="image/png",
+        size_bytes=2048,
+        sha256=SHA256,
+        bucket="forms",
+        object_key="2026/12/scan.png",
+    )
+
+    assert form.status.value == "draft"
+
+
+def test_bank_form_rejects_short_checksum() -> None:
+    with pytest.raises(ValidationError):
+        BankForm(
+            form_id=FORM_ID,
+            owner_id=OWNER_ID,
+            branch=Branch.MANDALAY,
+            original_filename="scan.png",
+            content_type="image/png",
+            size_bytes=2048,
+            sha256="abc",
+            bucket="forms",
+            object_key="k",
+        )
+
+
+def test_extracted_data_holds_fields_and_confidence() -> None:
+    extracted = ExtractedData(
+        form_id=FORM_ID,
+        fields=eight_fields(),
+        confidence=FieldConfidence(account_type=0.98),
+        template_version="v1",
+        engine_version="0.1.0",
+    )
+
+    assert extracted.fields.branch is Branch.MEIKTILA
+    assert extracted.confidence.full_name is None
+    assert extracted.confidence.account_type == 0.98
+
+
+def test_confidence_above_one_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        FieldConfidence(account_type=1.5)
+
+
+def test_verification_log_records_corrections() -> None:
+    log = VerificationLog(
+        form_id=FORM_ID,
+        actor_id=OWNER_ID,
+        action="correct",
+        changes=[{"field": "phone_number", "previous": "09770000000", "corrected": "09771234567"}],
+    )
+
+    assert log.changes[0].field == "phone_number"
+
+
+def test_processing_status_tracks_stage_and_state() -> None:
+    status = ProcessingStatus(form_id=FORM_ID, stage=PipelineStage.EXTRACT)
+
+    assert status.state is StageState.PENDING
+
+
+def test_rpa_log_defaults_to_queued() -> None:
+    log = RpaLog(customer_id=CUSTOMER_ID, form_id=FORM_ID)
+
+    assert log.status is RpaStatus.QUEUED
+    assert log.attempt == 1
+
+
+def test_audit_log_records_action_and_entity() -> None:
+    log = AuditLog(
+        actor_id=OWNER_ID,
+        actor_role=UserRole.USER,
+        action=AuditAction.APPROVE,
+        entity="customers",
+        entity_id=CUSTOMER_ID,
+    )
+
+    assert log.action is AuditAction.APPROVE
+    assert log.detail == {}
+
+
+def test_notification_is_user_scoped() -> None:
+    note = Notification(user_id=OWNER_ID, kind="info", title="Welcome")
+
+    assert note.read_at is None

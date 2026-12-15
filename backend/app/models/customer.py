@@ -1,0 +1,94 @@
+"""The eight customer fields of §6.1 (D10).
+
+The same field set is stored twice: `extracted_data` keeps it with per-field confidence,
+`customers` keeps the verified values. Free text (`full_name`, `address`) is never read by
+the machine (D18); it is entered or corrected by the user.
+
+Validation here is deliberately *format-level*. Semantic checks that depend on the AI
+engine's output (Phase 6) and the verification screen (Phase 8) belong there; Phase 7
+owns the cross-field rules.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, timedelta
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.models.enums import AccountType, Branch
+
+# Myanmar mobile numbers: 09 plus 7–9 digits, or the +959 form.
+PHONE_PATTERN = re.compile(r"^(?:09|\+?959)\d{7,9}$")
+# NRC: township number / type / (citizenship) / 6 digits, e.g. 12/ABC(N)123456.
+# The type and citizenship letters are typed by the user, so any non-space run is accepted.
+NRC_PATTERN = re.compile(r"^\d{1,2}/[^\s/()]{1,12}\([^\s/()]{1,4}\)\d{6}$")
+
+MIN_AGE_YEARS = 16
+MAX_AGE_YEARS = 120
+MAX_DEPOSIT_MMK = 1_000_000_000
+
+
+class CustomerFields(BaseModel):
+    """Exactly the eight fields of §6.1 — no more, no less."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    full_name: Annotated[str, Field(min_length=1, max_length=120)]
+    nrc_number: Annotated[str, Field(min_length=3, max_length=40)]
+    date_of_birth: date
+    phone_number: Annotated[str, Field(min_length=8, max_length=15)]
+    address: Annotated[str, Field(min_length=1, max_length=250)]
+    branch: Branch
+    account_type: AccountType
+    initial_deposit: Annotated[int, Field(ge=0, le=MAX_DEPOSIT_MMK)]
+
+    @field_validator("nrc_number")
+    @classmethod
+    def _check_nrc(cls, value: str) -> str:
+        if not NRC_PATTERN.match(value):
+            raise ValueError("NRC must look like 12/ABC(N)123456")
+        return value
+
+    @field_validator("phone_number")
+    @classmethod
+    def _check_phone(cls, value: str) -> str:
+        if not PHONE_PATTERN.match(value):
+            raise ValueError("phone must be 09 followed by 7-9 digits, or +959")
+        return value
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def _check_age(cls, value: date) -> date:
+        today = date.today()
+        if value > today:
+            raise ValueError("date of birth cannot be in the future")
+        if value > today - timedelta(days=365 * MIN_AGE_YEARS):
+            raise ValueError(f"customer must be at least {MIN_AGE_YEARS} years old")
+        if value < today - timedelta(days=365 * MAX_AGE_YEARS):
+            raise ValueError(f"date of birth cannot be more than {MAX_AGE_YEARS} years ago")
+        return value
+
+    @field_validator("initial_deposit", mode="before")
+    @classmethod
+    def _whole_kyat(cls, value: object) -> object:
+        """MMK has no minor unit in practice; reject fractional input early."""
+        if isinstance(value, float) and not value.is_integer():
+            raise ValueError("initial deposit must be whole kyat")
+        return value
+
+
+class FieldConfidence(BaseModel):
+    """Per-field confidence from §5 step 7. Absent keys mean "not machine-read" (D18)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: float | None = Field(default=None, ge=0.0, le=1.0)
+    nrc_number: float | None = Field(default=None, ge=0.0, le=1.0)
+    date_of_birth: float | None = Field(default=None, ge=0.0, le=1.0)
+    phone_number: float | None = Field(default=None, ge=0.0, le=1.0)
+    address: float | None = Field(default=None, ge=0.0, le=1.0)
+    branch: float | None = Field(default=None, ge=0.0, le=1.0)
+    account_type: float | None = Field(default=None, ge=0.0, le=1.0)
+    initial_deposit: float | None = Field(default=None, ge=0.0, le=1.0)

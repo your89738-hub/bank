@@ -1,0 +1,202 @@
+"""Document shapes for the ten collections of §6.
+
+Naming rules (D31):
+
+- `_id` stays MongoDB's `ObjectId`; every business object also carries an explicit
+  string identifier (`customer_id`, `form_id`) so references survive export and RPA.
+- Every document carries `created_at`, `updated_at` and `deleted_at`. Records are only
+  ever soft-deleted (§4.3): `deleted_at` is set, the document stays.
+- Sensitive values are stored as written; field-level encryption is applied in Phase 3
+  before any real customer data exists (D32).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Annotated, Any
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from app.models.customer import CustomerFields, FieldConfidence
+from app.models.enums import (
+    AuditAction,
+    Branch,
+    PipelineStage,
+    RecordStatus,
+    RpaStatus,
+    StageState,
+    UserRole,
+)
+
+ObjectIdStr = Annotated[str, Field(pattern=r"^[a-f0-9]{24}$")]
+BusinessId = Annotated[str, Field(min_length=8, max_length=64)]
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class DocumentMeta(BaseModel):
+    """Fields every collection shares."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+    deleted_at: datetime | None = None
+
+
+# --- users and roles ---------------------------------------------------------------
+
+
+class User(DocumentMeta):
+    """A system account. The admin bit lives in `role` (D22)."""
+
+    email: EmailStr
+    password_hash: str
+    full_name: str = Field(min_length=1, max_length=120)
+    role: UserRole = UserRole.USER
+    branch: Branch | None = None
+    is_active: bool = True
+
+
+class Role(DocumentMeta):
+    """Permission bundle. Reserved for future use — not the admin bit (D22)."""
+
+    name: str = Field(min_length=1, max_length=60)
+    permissions: list[str] = Field(default_factory=list)
+    description: str | None = Field(default=None, max_length=250)
+
+
+# --- form intake -------------------------------------------------------------------
+
+
+class BankForm(DocumentMeta):
+    """Uploaded form image plus its storage reference (§5 step 1).
+
+    The image itself lives in MinIO/S3; only the reference and checksum are stored here.
+    """
+
+    form_id: BusinessId
+    owner_id: ObjectIdStr
+    branch: Branch
+    original_filename: str = Field(min_length=1, max_length=255)
+    content_type: str = Field(pattern=r"^(image/(png|jpeg|tiff|webp)|application/pdf)$")
+    size_bytes: int = Field(gt=0, le=25 * 1024 * 1024)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    bucket: str = Field(min_length=1, max_length=63)
+    object_key: str = Field(min_length=1, max_length=512)
+    status: RecordStatus = RecordStatus.DRAFT
+
+
+class ExtractedData(DocumentMeta):
+    """Machine output for one form (§5 steps 5–7).
+
+    `fields` holds the eight §6.1 values; free-text fields hold the user's entry (D18).
+    """
+
+    form_id: BusinessId
+    fields: CustomerFields
+    confidence: FieldConfidence = Field(default_factory=FieldConfidence)
+    template_version: str = Field(min_length=1, max_length=32)
+    engine_version: str = Field(min_length=1, max_length=64)
+    attempt: int = Field(default=1, ge=1)
+
+
+# --- review and approval -----------------------------------------------------------
+
+
+class FieldChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    field: str
+    previous: Any = None
+    corrected: Any = None
+
+
+class VerificationLog(DocumentMeta):
+    """One human decision at §5 step 8. Corrections are stored field by field."""
+
+    form_id: BusinessId
+    customer_id: BusinessId | None = None
+    actor_id: ObjectIdStr
+    action: str = Field(pattern=r"^(submit|approve|reject|correct)$")
+    changes: list[FieldChange] = Field(default_factory=list)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class Customer(CustomerFields, DocumentMeta):
+    """The approved record (§5 step 9). Eight fields plus metadata (D10)."""
+
+    customer_id: BusinessId
+    form_id: BusinessId
+    created_by: ObjectIdStr
+    status: RecordStatus = RecordStatus.APPROVED
+
+
+class ProcessingStatus(DocumentMeta):
+    """Per-job pipeline state, one document per form and stage (§5 steps 2–10)."""
+
+    form_id: BusinessId
+    stage: PipelineStage
+    state: StageState = StageState.PENDING
+    message: str | None = Field(default=None, max_length=500)
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+class RpaLog(DocumentMeta):
+    """RPA execution result (§5 step 10). Approved records only (§8)."""
+
+    customer_id: BusinessId
+    form_id: BusinessId
+    status: RpaStatus = RpaStatus.QUEUED
+    attempt: int = Field(default=1, ge=1)
+    message: str | None = Field(default=None, max_length=1000)
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+# --- accountability and messaging --------------------------------------------------
+
+
+class AuditLog(DocumentMeta):
+    """Important user actions (§4.3, §8), read by the admin (§4.2). Append-only."""
+
+    actor_id: ObjectIdStr | None = None
+    actor_role: UserRole | None = None
+    action: AuditAction
+    entity: str = Field(min_length=1, max_length=40)
+    entity_id: str | None = Field(default=None, max_length=64)
+    detail: dict[str, Any] = Field(default_factory=dict)
+    ip_address: str | None = Field(default=None, max_length=45)
+    user_agent: str | None = Field(default=None, max_length=250)
+
+
+class Notification(DocumentMeta):
+    """System notice. The event list is undefined, so this stays unused until it exists (D15)."""
+
+    user_id: ObjectIdStr
+    kind: str = Field(min_length=1, max_length=40)
+    title: str = Field(min_length=1, max_length=120)
+    body: str | None = Field(default=None, max_length=500)
+    read_at: datetime | None = None
+
+
+__all__ = [
+    "AuditLog",
+    "BankForm",
+    "Customer",
+    "CustomerFields",
+    "DocumentMeta",
+    "ExtractedData",
+    "FieldChange",
+    "FieldConfidence",
+    "Notification",
+    "ProcessingStatus",
+    "Role",
+    "RpaLog",
+    "User",
+    "VerificationLog",
+    "utcnow",
+]

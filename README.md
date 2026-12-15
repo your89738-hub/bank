@@ -5,16 +5,16 @@ forms, lets a human verify and correct them, stores approved records in MongoDB 
 and automates entry into authorised banking software.
 
 **The authoritative specification is [`ARCHITECTURE.md`](ARCHITECTURE.md).** Every change
-must match it, including the binding decisions D1–D30.
+must match it, including the binding decisions D1–D32.
 
 ## Status
 
 | Item | State |
 |------|-------|
-| Specification | v2.0 — decisions D1–D28 recorded |
-| Implementation | Phase 1 started 2026-12-14 |
+| Specification | v2.2 — decisions D1–D32 recorded |
+| Implementation | Phase 1 complete (2026-12-14); Phase 2 complete (2026-12-15) |
+| Database | MongoDB Atlas connected — database `openflow`, ten collections with indexes (D31) |
 | Scope | Structured extraction only (D18); single form template (D27) |
-| Database | MongoDB Atlas |
 | Deployment | Docker + Nginx + Ubuntu Server |
 
 ## Repository layout
@@ -41,7 +41,7 @@ Prerequisites: Python 3.11+, Node.js 20+, Docker (optional, for Redis/MinIO).
 # 1. Python environment (backend + ai-engine)
 .\scripts\setup.ps1
 
-# 2. Backend
+# 2. Backend (needs backend\.env — copy backend\.env.example)
 cd backend
 ..\.venv\Scripts\uvicorn.exe app.main:app --reload
 
@@ -51,8 +51,16 @@ npm install
 npm run dev
 ```
 
-The backend exposes `GET /health`. The frontend dev server proxies `/api` and `/health`
-to `http://localhost:8000`.
+The backend exposes `GET /health` and `GET /health/db`. The frontend dev server proxies
+`/api`, `/health` and `/health/db` to `http://localhost:8000`.
+
+Database setup (idempotent):
+
+```powershell
+cd backend
+..\.venv\Scripts\python.exe ..\scripts\check-db.py   # connection only
+..\.venv\Scripts\python.exe ..\scripts\init-db.py    # collections + indexes
+```
 
 Local Redis and MinIO:
 

@@ -1,0 +1,77 @@
+"""Collection and index definitions for §6 (D31).
+
+Indexes live in code so the database can be rebuilt identically on any machine:
+
+    ..\\.venv\\Scripts\\python.exe ..\\scripts\\init-db.py
+
+Rules:
+
+- Business identifiers are unique (`customer_id`, `form_id`); Mongo's `_id` stays internal.
+- Listing indexes lead with the field the dashboard filters on and end with `created_at`
+  so the newest-first sort is served by the index (D11: a user sees only their own rows).
+- Soft delete (§4.3) is a filter, not an index key: `deleted_at` is null for live rows.
+"""
+
+from pymongo import ASCENDING, DESCENDING, IndexModel
+
+CREATED_DESC = ("created_at", DESCENDING)
+CREATED_ASC = ("created_at", ASCENDING)
+
+COLLECTIONS: dict[str, list[IndexModel]] = {
+    "users": [
+        IndexModel([("email", ASCENDING)], unique=True, name="uq_email"),
+        IndexModel([("role", ASCENDING), ("is_active", ASCENDING)], name="ix_role_active"),
+    ],
+    "roles": [
+        IndexModel([("name", ASCENDING)], unique=True, name="uq_name"),
+    ],
+    "customers": [
+        IndexModel([("customer_id", ASCENDING)], unique=True, name="uq_customer_id"),
+        IndexModel(
+            [("created_by", ASCENDING), CREATED_DESC], name="ix_owner_created"
+        ),
+        IndexModel([("branch", ASCENDING), CREATED_DESC], name="ix_branch_created"),
+        IndexModel([("nrc_number", ASCENDING)], name="ix_nrc"),
+    ],
+    "bank_forms": [
+        IndexModel([("form_id", ASCENDING)], unique=True, name="uq_form_id"),
+        IndexModel([("owner_id", ASCENDING), CREATED_DESC], name="ix_owner_created"),
+        IndexModel([("sha256", ASCENDING)], name="ix_sha256"),
+    ],
+    "extracted_data": [
+        IndexModel(
+            [("form_id", ASCENDING), ("attempt", ASCENDING)],
+            unique=True,
+            name="uq_form_attempt",
+        ),
+    ],
+    "verification_logs": [
+        IndexModel([("form_id", ASCENDING), CREATED_ASC], name="ix_form_created"),
+        IndexModel([("actor_id", ASCENDING), CREATED_DESC], name="ix_actor_created"),
+    ],
+    "processing_status": [
+        IndexModel(
+            [("form_id", ASCENDING), ("stage", ASCENDING)],
+            unique=True,
+            name="uq_form_stage",
+        ),
+        IndexModel([("state", ASCENDING), ("updated_at", DESCENDING)], name="ix_state"),
+    ],
+    "rpa_logs": [
+        IndexModel(
+            [("customer_id", ASCENDING), ("attempt", ASCENDING)],
+            unique=True,
+            name="uq_customer_attempt",
+        ),
+        IndexModel([("customer_id", ASCENDING), CREATED_DESC], name="ix_customer_created"),
+    ],
+    "audit_logs": [
+        IndexModel([CREATED_DESC], name="ix_created"),
+        IndexModel([("actor_id", ASCENDING), CREATED_DESC], name="ix_actor_created"),
+        IndexModel([("entity", ASCENDING), ("entity_id", ASCENDING)], name="ix_entity"),
+    ],
+    "notifications": [
+        IndexModel([("user_id", ASCENDING), CREATED_DESC], name="ix_user_created"),
+        IndexModel([("user_id", ASCENDING), ("read_at", ASCENDING)], name="ix_user_read"),
+    ],
+}
