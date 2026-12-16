@@ -6,6 +6,7 @@ for anything that leaves the backend. Callers never see `password_hash` by accid
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 
 from bson import ObjectId
@@ -154,6 +155,130 @@ class UserRepository:
         document = await self._collection.find_one_and_update(
             {"_id": object_id},
             {"$inc": {"token_version": 1}, "$set": {"updated_at": datetime.now(UTC)}},
+            projection={"token_version": True},
+            return_document=ReturnDocument.AFTER,
+        )
+        return 0 if document is None else int(document.get("token_version", 0))
+
+    # --- administration (Phase 4, §4.2) -------------------------------------------
+
+    async def list_accounts(
+        self,
+        *,
+        search: str | None = None,
+        role: UserRole | None = None,
+        branch: Branch | None = None,
+        is_active: bool | None = None,
+        page: int = 1,
+        limit: int = 20,
+    ) -> tuple[list[UserPublic], int]:
+        query: dict = self._live()
+        if role is not None:
+            query["role"] = role.value
+        if branch is not None:
+            query["branch"] = branch.value
+        if is_active is not None:
+            query["is_active"] = is_active
+        if search:
+            escaped = re.escape(search.strip())
+            query["$or"] = [
+                {"email": {"$regex": escaped, "$options": "i"}},
+                {"full_name": {"$regex": escaped, "$options": "i"}},
+            ]
+
+        total = await self._collection.count_documents(query)
+        cursor = (
+            self._collection.find(query)
+            .sort("created_at", -1)
+            .skip(max(0, (page - 1) * limit))
+            .limit(limit)
+        )
+        documents = await cursor.to_list(length=limit)
+        return [self._to_public(document) for document in documents], total
+
+    async def update_account(self, user_id: str, changes: dict) -> UserPublic | None:
+        """Apply a partial update. A role change also invalidates existing tokens."""
+        object_id = parse_user_id(user_id)
+        if object_id is None:
+            return None
+
+        update: dict = {"updated_at": datetime.now(UTC)}
+        if "full_name" in changes:
+            update["full_name"] = changes["full_name"]
+        if "branch" in changes:
+            update["branch"] = changes["branch"]
+        if "role" in changes:
+            update["role"] = changes["role"]
+        if "is_active" in changes:
+            update["is_active"] = changes["is_active"]
+
+        document = await self._collection.find_one_and_update(
+            {**self._live(), "_id": object_id},
+            {"$set": update, "$inc": {"token_version": 1}},
+            return_document=ReturnDocument.AFTER,
+        )
+        return None if document is None else self._to_public(document)
+
+    async def set_password(self, user_id: str, password_hash: str) -> bool:
+        """Administrator reset. Also revokes the account's existing sessions."""
+        object_id = parse_user_id(user_id)
+        if object_id is None:
+            return False
+        result = await self._collection.update_one(
+            {**self._live(), "_id": object_id},
+            {
+                "$set": {"password_hash": password_hash, "updated_at": datetime.now(UTC)},
+                "$inc": {"token_version": 1},
+            },
+        )
+        return result.matched_count == 1
+
+    async def soft_delete(self, user_id: str) -> bool:
+        """§4.3: the account is closed, the document stays."""
+        object_id = parse_user_id(user_id)
+        if object_id is None:
+            return False
+        now = datetime.now(UTC)
+        result = await self._collection.update_one(
+            {**self._live(), "_id": object_id},
+            {
+                "$set": {"deleted_at": now, "is_active": False, "updated_at": now},
+                "$inc": {"token_version": 1},
+            },
+        )
+        return result.matched_count == 1
+
+    async def count_by_role(self) -> dict[str, int]:
+        counts = {"admin": 0, "user": 0}
+        cursor = self._collection.aggregate(
+            [{"$match": self._live()}, {"$group": {"_id": "$role", "n": {"$sum": 1}}}]
+        )
+        async for row in cursor:
+            if row["_id"] in counts:
+                counts[row["_id"]] = int(row["n"])
+        return counts
+
+    async def count_accounts(
+        self, *, role: UserRole | None = None, is_active: bool | None = None
+    ) -> int:
+        query: dict = self._live()
+        if role is not None:
+            query["role"] = role.value
+        if is_active is not None:
+            query["is_active"] = is_active
+        return await self._collection.count_documents(query)
+
+    async def change_password(self, user_id: str, password_hash: str) -> int:
+        """The user's own password change. Returns the new token version."""
+        object_id = parse_user_id(user_id)
+        if object_id is None:
+            return 0
+        document = await self._collection.find_one_and_update(
+            {**self._live(), "_id": object_id},
+            {
+                "$set": {"password_hash": password_hash, "updated_at": datetime.now(UTC)},
+                "$inc": {"token_version": 1},
+            },
             projection={"token_version": True},
             return_document=ReturnDocument.AFTER,
         )

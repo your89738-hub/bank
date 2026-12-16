@@ -36,6 +36,26 @@ throttled at 5 attempts per 15 minutes per email+IP (429). Every attempt is audi
 There is no public registration: accounts are created by an admin or with
 `../scripts/create-admin.py`.
 
+**Phase 4** — dashboard and account management, backend (D35–D37):
+
+| Method | Path | Who | Purpose |
+|--------|------|-----|---------|
+| `GET` | `/api/dashboard/summary` | authenticated | role-aware counts and branch tallies |
+| `GET` | `/api/customers` | authenticated | list, filtered and paged; other users' rows are masked |
+| `GET` | `/api/customers/{id}` | owner or admin | one record with its real values |
+| `DELETE` | `/api/customers/{id}` | owner or admin | soft delete |
+| `GET` | `/api/users` | admin | account list, filtered and paged |
+| `POST` | `/api/users` | admin | create an account |
+| `PATCH` | `/api/users/{id}` | admin | name, role, branch, active flag |
+| `POST` | `/api/users/{id}/password` | admin | reset a password, revoking the account's sessions |
+| `DELETE` | `/api/users/{id}` | admin | close an account (soft delete) |
+| `GET` | `/api/audit` | admin | append-only trail, read view only |
+| `POST` | `/api/auth/password` | authenticated | change your own password, returns a fresh token |
+
+An administrator cannot demote, deactivate or delete their own account, and the last
+administrator cannot be removed (D36). A General User must always have a branch, and a
+listing never returns rows another user created (D11, D35).
+
 ## Configuration
 
 Copy `.env.example` to `.env`. Two layouts are supported:

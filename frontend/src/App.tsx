@@ -1,53 +1,84 @@
-import { useEffect, useState } from 'react'
+import { AuthProvider, useAuth } from './auth'
+import { AppShell } from './components/AppShell'
+import { AuditPage } from './pages/AuditPage'
+import { CustomersPage } from './pages/CustomersPage'
+import { DashboardPage } from './pages/DashboardPage'
+import { LoginPage } from './pages/LoginPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { UsersPage } from './pages/UsersPage'
+import { useHashRoute } from './router'
 
-type Health = {
-  status: string
-  service: string
+function Forbidden({ onBack }: { onBack: () => void }) {
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>Administrator permission is required</h2>
+      </div>
+      <p className="muted">
+        Your account is a General User, so account management and the audit trail are not
+        available.
+      </p>
+      <button className="btn btn-primary" onClick={onBack}>
+        Back to dashboard
+      </button>
+    </section>
+  )
+}
+
+function Screen() {
+  const { user, loading, signIn, signOut, applyToken } = useAuth()
+  const { route, navigate } = useHashRoute()
+
+  if (loading) {
+    return (
+      <div className="boot-screen">
+        <span className="boot-mark" aria-hidden="true" />
+        <span>Loading OpenFlow AI…</span>
+      </div>
+    )
+  }
+
+  if (!user) {
+    return <LoginPage onSignIn={signIn} />
+  }
+
+  const isAdmin = user.role === 'admin'
+  const needsAdmin = route.startsWith('/users') || route.startsWith('/audit')
+
+  let page
+  if (needsAdmin && !isAdmin) {
+    page = <Forbidden onBack={() => navigate('/dashboard')} />
+  } else if (route.startsWith('/customers')) {
+    page = <CustomersPage user={user} />
+  } else if (route.startsWith('/users')) {
+    page = <UsersPage currentUser={user} />
+  } else if (route.startsWith('/audit')) {
+    page = <AuditPage />
+  } else if (route.startsWith('/settings')) {
+    page = <SettingsPage user={user} onToken={applyToken} />
+  } else {
+    page = <DashboardPage user={user} onNavigate={navigate} />
+  }
+
+  return (
+    <AppShell
+      user={user}
+      route={route}
+      onNavigate={navigate}
+      onSignOut={() => {
+        void signOut()
+        navigate('/dashboard')
+      }}
+    >
+      {page}
+    </AppShell>
+  )
 }
 
 export default function App() {
-  const [health, setHealth] = useState<Health | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    const controller = new AbortController()
-
-    fetch('/health', { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
-        }
-        return response.json() as Promise<Health>
-      })
-      .then(setHealth)
-      .catch((cause: unknown) => {
-        if (cause instanceof DOMException && cause.name === 'AbortError') {
-          return
-        }
-        setError(cause instanceof Error ? cause.message : 'Request failed')
-      })
-
-    return () => controller.abort()
-  }, [])
-
-  const state = health ? 'ok' : error ? 'bad' : 'pending'
-  const label = health ? 'API online' : error ? 'API offline' : 'Checking API…'
-
   return (
-    <main className="shell">
-      <p className="eyebrow">OpenFlow AI</p>
-      <h1>Banking automation console</h1>
-      <p className="lede">
-        Phase 1 scaffold. The dashboard is built in Phase 4 from the{' '}
-        <code>ui-reference/</code> visual sample.
-      </p>
-
-      <section className="status" aria-live="polite">
-        <span className={`dot ${state}`} aria-hidden="true" />
-        <span>{label}</span>
-        {health && <code>{health.service}</code>}
-        {error && <code>{error}</code>}
-      </section>
-    </main>
+    <AuthProvider>
+      <Screen />
+    </AuthProvider>
   )
 }

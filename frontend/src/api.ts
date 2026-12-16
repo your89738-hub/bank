@@ -1,0 +1,240 @@
+/** Thin fetch wrapper. One place handles the token, errors and 401s. */
+
+import type {
+  AuditAction,
+  AuditEvent,
+  Branch,
+  Customer,
+  DashboardSummary,
+  LoginResult,
+  Page,
+  RecordStatus,
+  Role,
+  TokenResult,
+  User,
+} from './types'
+
+const TOKEN_KEY = 'openflow.token'
+
+let unauthorizedHandler: (() => void) | null = null
+
+/** Called when the backend rejects the stored token, so the app can return to sign in. */
+export function onUnauthorized(handler: () => void): () => void {
+  unauthorizedHandler = handler
+  return () => {
+    if (unauthorizedHandler === handler) {
+      unauthorizedHandler = null
+    }
+  }
+}
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY)
+}
+
+export function setToken(token: string | null): void {
+  if (token === null) {
+    localStorage.removeItem(TOKEN_KEY)
+  } else {
+    localStorage.setItem(TOKEN_KEY, token)
+  }
+}
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+type DetailItem = { msg?: string }
+
+function readMessage(body: unknown, status: number): string {
+  if (body && typeof body === 'object' && 'detail' in body) {
+    const detail = (body as { detail: unknown }).detail
+    if (typeof detail === 'string') {
+      return detail
+    }
+    if (Array.isArray(detail)) {
+      const messages = (detail as DetailItem[])
+        .map((item) => item.msg)
+        .filter((item): item is string => typeof item === 'string')
+      if (messages.length > 0) {
+        return messages.join(', ')
+      }
+    }
+  }
+  return `Request failed (${status})`
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken()
+  const headers = new Headers(init.headers)
+  if (init.body) {
+    headers.set('Content-Type', 'application/json')
+  }
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
+  let response: Response
+  try {
+    response = await fetch(path, { ...init, headers })
+  } catch {
+    throw new ApiError(0, 'Cannot reach the server. Is the backend running?')
+  }
+
+  if (response.status === 401 && token) {
+    setToken(null)
+    unauthorizedHandler?.()
+  }
+
+  if (!response.ok) {
+    let body: unknown = null
+    try {
+      body = await response.json()
+    } catch {
+      body = null
+    }
+    throw new ApiError(response.status, readMessage(body, response.status))
+  }
+
+  if (response.status === 204) {
+    return undefined as T
+  }
+  return (await response.json()) as T
+}
+
+type Query = Record<string, string | number | boolean | null | undefined>
+
+function withQuery(path: string, query: Query = {}): string {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (value === null || value === undefined || value === '') {
+      continue
+    }
+    params.set(key, String(value))
+  }
+  const suffix = params.toString()
+  return suffix ? `${path}?${suffix}` : path
+}
+
+export const api = {
+  login(email: string, password: string): Promise<LoginResult> {
+    return request('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    })
+  },
+
+  logout(): Promise<void> {
+    return request('/api/auth/logout', { method: 'POST' })
+  },
+
+  me(): Promise<User> {
+    return request('/api/auth/me')
+  },
+
+  changePassword(currentPassword: string, newPassword: string): Promise<TokenResult> {
+    return request('/api/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    })
+  },
+
+  summary(): Promise<DashboardSummary> {
+    return request('/api/dashboard/summary')
+  },
+
+  customers(query: {
+    search?: string
+    branch?: Branch | ''
+    status?: RecordStatus | ''
+    page?: number
+    limit?: number
+  }): Promise<Page<Customer>> {
+    return request(withQuery('/api/customers', { ...query, branch: query.branch || undefined, status: query.status || undefined }))
+  },
+
+  customer(id: string): Promise<Customer> {
+    return request(`/api/customers/${id}`)
+  },
+
+  deleteCustomer(id: string): Promise<void> {
+    return request(`/api/customers/${id}`, { method: 'DELETE' })
+  },
+
+  users(query: {
+    search?: string
+    role?: Role | ''
+    branch?: Branch | ''
+    is_active?: boolean | ''
+    page?: number
+    limit?: number
+  }): Promise<Page<User>> {
+    return request(
+      withQuery('/api/users', {
+        ...query,
+        role: query.role || undefined,
+        branch: query.branch || undefined,
+        is_active: query.is_active === '' ? undefined : query.is_active,
+      }),
+    )
+  },
+
+  createUser(input: {
+    email: string
+    full_name: string
+    role: Role
+    branch: Branch | null
+    password: string
+  }): Promise<User> {
+    return request('/api/users', { method: 'POST', body: JSON.stringify(input) })
+  },
+
+  updateUser(
+    id: string,
+    changes: {
+      full_name?: string
+      role?: Role
+      branch?: Branch | null
+      is_active?: boolean
+    },
+  ): Promise<User> {
+    return request(`/api/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    })
+  },
+
+  resetUserPassword(id: string, password: string): Promise<void> {
+    return request(`/api/users/${id}/password`, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    })
+  },
+
+  deleteUser(id: string): Promise<void> {
+    return request(`/api/users/${id}`, { method: 'DELETE' })
+  },
+
+  audit(query: {
+    action?: AuditAction | ''
+    entity?: string
+    page?: number
+    limit?: number
+  }): Promise<Page<AuditEvent>> {
+    return request(
+      withQuery('/api/audit', {
+        ...query,
+        action: query.action || undefined,
+      }),
+    )
+  },
+}

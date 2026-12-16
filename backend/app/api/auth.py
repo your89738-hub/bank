@@ -49,6 +49,21 @@ class TokenResponse(BaseModel):
     user: UserPublic
 
 
+class AccessTokenResponse(BaseModel):
+    """A replacement token, issued after a password change."""
+
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+
+
+class PasswordChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=12, max_length=200)
+
+
 def _client_ip(request: Request) -> str | None:
     if request.client is None:
         return None
@@ -170,3 +185,52 @@ async def logout(
 @router.get("/me", response_model=UserPublic)
 async def read_me(user: CurrentUser) -> UserPublic:
     return user
+
+
+@router.post("/password", response_model=AccessTokenResponse)
+async def change_password(
+    payload: PasswordChangeRequest,
+    request: Request,
+    user: CurrentUser,
+    users: Annotated[UserRepository, Depends(get_users)],
+    audit: Annotated[AuditRepository, Depends(get_audit)],
+) -> AccessTokenResponse:
+    """Change the caller's own password.
+
+    Every token issued before the change stops working, because the password change bumps
+    `token_version` like a logout does. A fresh token is returned so the session that made
+    the change stays signed in.
+    """
+    record = await users.find_by_id(user.id)
+    if record is None or not verify_password(
+        payload.current_password, record.password_hash
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+
+    try:
+        new_hash = hash_password(payload.new_password)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+
+    version = await users.change_password(user.id, new_hash)
+    token = create_access_token(
+        user_id=user.id, role=user.role.value, token_version=version
+    )
+    await audit.record(
+        action=AuditAction.USER_MANAGE,
+        entity="users",
+        actor_id=user.id,
+        actor_role=user.role,
+        entity_id=user.id,
+        detail={"operation": "password_change", "self": True},
+        ip_address=_client_ip(request),
+        user_agent=_client_agent(request),
+    )
+    return AccessTokenResponse(
+        access_token=token.token, expires_in=token.expires_in
+    )

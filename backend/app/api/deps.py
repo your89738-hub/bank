@@ -13,6 +13,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from app.core.db import get_database as _get_database
 from app.services.audit import AuditRepository
+from app.services.customers import CustomerRepository
 from app.services.users import UserRepository
 
 
@@ -25,6 +26,12 @@ def get_users(
     database: Annotated[AsyncDatabase, Depends(get_database)],
 ) -> UserRepository:
     return UserRepository(database)
+
+
+def get_customers(
+    database: Annotated[AsyncDatabase, Depends(get_database)],
+) -> CustomerRepository:
+    return CustomerRepository(database)
 
 
 def get_audit(

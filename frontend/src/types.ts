@@ -1,0 +1,118 @@
+/** Shapes returned by the backend. Kept in one place so pages share one definition. */
+
+export type Role = 'admin' | 'user'
+export type Branch = 'Meiktila' | 'Mandalay' | 'Yangon' | 'Naypyidaw'
+export type AccountType = 'Savings' | 'Current'
+export type RecordStatus = 'draft' | 'approved' | 'rejected'
+export type AuditAction =
+  | 'login'
+  | 'logout'
+  | 'upload'
+  | 'verify'
+  | 'approve'
+  | 'reject'
+  | 'delete'
+  | 'user_manage'
+  | 'export'
+
+export const BRANCHES: Branch[] = ['Meiktila', 'Mandalay', 'Yangon', 'Naypyidaw']
+
+export type User = {
+  id: string
+  email: string
+  full_name: string
+  role: Role
+  branch: Branch | null
+  is_active: boolean
+  created_at: string
+}
+
+export type Customer = {
+  id: string
+  customer_id: string
+  form_id: string
+  full_name: string
+  nrc_number: string
+  date_of_birth: string
+  phone_number: string
+  address: string
+  branch: Branch
+  account_type: AccountType
+  initial_deposit: number
+  status: RecordStatus
+  created_by: string
+  created_at: string
+  masked: boolean
+}
+
+export type Page<T> = {
+  items: T[]
+  total: number
+  page: number
+  limit: number
+  pages: number
+}
+
+export type BranchTally = { branch: Branch; count: number }
+
+export type UserTally = {
+  total: number
+  active: number
+  admins: number
+  general_users: number
+}
+
+export type DashboardSummary = {
+  scope: Role
+  total_customers: number
+  customers_today: number
+  pending_customers: number
+  approved_customers: number
+  rejected_customers: number
+  branches: BranchTally[]
+  users: UserTally | null
+}
+
+export type AuditEvent = {
+  id: string
+  actor_id: string | null
+  actor_role: Role | null
+  action: AuditAction
+  entity: string
+  entity_id: string | null
+  detail: Record<string, unknown>
+  ip_address: string | null
+  user_agent: string | null
+  created_at: string
+}
+
+export type LoginResult = {
+  access_token: string
+  token_type: 'bearer'
+  expires_in: number
+  user: User
+}
+
+export type TokenResult = {
+  access_token: string
+  token_type: 'bearer'
+  expires_in: number
+}
+
+export const STATUS_LABELS: Record<RecordStatus, string> = {
+  draft: 'Pending',
+  approved: 'Approved',
+  rejected: 'Rejected',
+}
+
+export const ACTION_LABELS: Record<AuditAction, string> = {
+  login: 'Sign in',
+  logout: 'Sign out',
+  upload: 'Upload',
+  verify: 'Verify',
+  approve: 'Approve',
+  reject: 'Reject',
+  delete: 'Delete',
+  user_manage: 'Account',
+  export: 'Export',
+}
