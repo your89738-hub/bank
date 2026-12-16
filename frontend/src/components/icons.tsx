@@ -216,3 +216,13 @@ export function AlertIcon({ size = 18, className }: IconProps) {
     </svg>
   )
 }
+
+export function CloudUploadIcon({ size = 20, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M7 17.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.3 10a3.9 3.9 0 0 1 .8 7.5" />
+      <path d="M12 21v-8" />
+      <path d="m8.8 15.2 3.2-3.1 3.2 3.1" />
+    </svg>
+  )
+}

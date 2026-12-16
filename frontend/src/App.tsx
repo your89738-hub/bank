@@ -5,6 +5,7 @@ import { CustomersPage } from './pages/CustomersPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { UploadsPage } from './pages/UploadsPage'
 import { UsersPage } from './pages/UsersPage'
 import { useHashRoute } from './router'
 
@@ -48,6 +49,8 @@ function Screen() {
   let page
   if (needsAdmin && !isAdmin) {
     page = <Forbidden onBack={() => navigate('/dashboard')} />
+  } else if (route.startsWith('/forms')) {
+    page = <UploadsPage user={user} />
   } else if (route.startsWith('/customers')) {
     page = <CustomersPage user={user} />
   } else if (route.startsWith('/users')) {

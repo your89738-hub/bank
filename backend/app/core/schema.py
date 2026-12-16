@@ -37,6 +37,14 @@ COLLECTIONS: dict[str, list[IndexModel]] = {
         IndexModel([("form_id", ASCENDING)], unique=True, name="uq_form_id"),
         IndexModel([("owner_id", ASCENDING), CREATED_DESC], name="ix_owner_created"),
         IndexModel([("sha256", ASCENDING)], name="ix_sha256"),
+        # One live copy per owner per checksum (D38). Soft-deleted rows are excluded so
+        # the same scan can be uploaded again later without resurrecting a closed row.
+        IndexModel(
+            [("owner_id", ASCENDING), ("sha256", ASCENDING)],
+            unique=True,
+            name="uq_owner_sha256",
+            partialFilterExpression={"deleted_at": None},
+        ),
     ],
     "extracted_data": [
         IndexModel(

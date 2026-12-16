@@ -12,14 +12,22 @@ from fastapi import Depends
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.core.db import get_database as _get_database
+from app.core.storage import StorageBackend
+from app.core.storage import get_storage as _get_storage
 from app.services.audit import AuditRepository
 from app.services.customers import CustomerRepository
+from app.services.forms import FormRepository
 from app.services.users import UserRepository
 
 
 def get_database() -> AsyncDatabase:
     """The application database handle (async client, D31)."""
     return _get_database()
+
+
+def get_storage() -> StorageBackend:
+    """The configured form-image store (local disk or S3/MinIO, D38)."""
+    return _get_storage()
 
 
 def get_users(
@@ -32,6 +40,12 @@ def get_customers(
     database: Annotated[AsyncDatabase, Depends(get_database)],
 ) -> CustomerRepository:
     return CustomerRepository(database)
+
+
+def get_forms(
+    database: Annotated[AsyncDatabase, Depends(get_database)],
+) -> FormRepository:
+    return FormRepository(database)
 
 
 def get_audit(

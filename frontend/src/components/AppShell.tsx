@@ -5,6 +5,7 @@ import type { User } from '../types'
 import {
   ChevronDownIcon,
   ChevronRightIcon,
+  CloudUploadIcon,
   GearIcon,
   HomeIcon,
   LogoutIcon,
@@ -23,6 +24,7 @@ type NavItem = {
 
 const NAV: NavItem[] = [
   { path: '/dashboard', label: 'Dashboard', icon: <HomeIcon /> },
+  { path: '/forms', label: 'Uploads', icon: <CloudUploadIcon /> },
   { path: '/customers', label: 'Customers', icon: <PeopleIcon /> },
   { path: '/users', label: 'Accounts', icon: <UserIcon />, adminOnly: true },
   { path: '/audit', label: 'Audit trail', icon: <ShieldIcon />, adminOnly: true },

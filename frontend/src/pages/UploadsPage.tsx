@@ -1,0 +1,449 @@
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+
+import { ApiError, api } from '../api'
+import { CloudUploadIcon, EyeIcon, SearchIcon, TrashIcon } from '../components/icons'
+import {
+  EmptyState,
+  LoadingRows,
+  Modal,
+  Notice,
+  Pager,
+  StatusPill,
+} from '../components/ui'
+import { formatBytes, formatDateTime, formatDateTimeShort } from '../format'
+import {
+  BRANCHES,
+  type Branch,
+  type FormRow,
+  type Page,
+  type RecordStatus,
+  type User,
+} from '../types'
+
+const PAGE_SIZE = 10
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/tiff', 'image/webp']
+const ACCEPTED_PATTERN = /\.(png|jpe?g|tiff?|webp)$/i
+
+type UploadsPageProps = {
+  user: User
+}
+
+function Field({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="detail-field">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  )
+}
+
+type FormPreviewProps = {
+  row: FormRow
+  canDelete: boolean
+  onClose: () => void
+  onDeleted: () => void
+}
+
+function FormPreview({ row, canDelete, onClose, onDeleted }: FormPreviewProps) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    let objectUrl: string | null = null
+    api
+      .formBlob(row.form_id)
+      .then((blob) => {
+        objectUrl = URL.createObjectURL(blob)
+        if (active) {
+          setUrl(objectUrl)
+        } else {
+          URL.revokeObjectURL(objectUrl)
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setError(cause instanceof ApiError ? cause.message : 'Could not load the scan.')
+        }
+      })
+    return () => {
+      active = false
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl)
+      }
+    }
+  }, [row.form_id])
+
+  const remove = async () => {
+    if (!window.confirm('Close this uploaded form? The image is kept for audit.')) {
+      return
+    }
+    setDeleting(true)
+    try {
+      await api.deleteForm(row.form_id)
+      onDeleted()
+      onClose()
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not delete the form.')
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <Modal
+      title={row.original_filename}
+      subtitle={`${row.form_id} · uploaded ${formatDateTime(row.created_at)}`}
+      onClose={onClose}
+      wide
+      footer={
+        <>
+          <button className="btn btn-ghost" onClick={onClose}>
+            Close
+          </button>
+          {canDelete && (
+            <button className="btn btn-danger" onClick={remove} disabled={deleting}>
+              <TrashIcon size={15} />
+              {deleting ? 'Closing…' : 'Close upload'}
+            </button>
+          )}
+        </>
+      }
+    >
+      {error && (
+        <Notice tone="error" onDismiss={() => setError(null)}>
+          {error}
+        </Notice>
+      )}
+
+      <div className="form-preview">
+        {url ? (
+          <img src={url} alt={`Scanned form ${row.original_filename}`} />
+        ) : (
+          <span className="muted">{error ? 'The scan could not be shown.' : 'Loading the scan…'}</span>
+        )}
+      </div>
+
+      <div className="detail-headline">
+        <div>
+          <span className="detail-label">Status</span>
+          <StatusPill status={row.status} />
+        </div>
+        <div>
+          <span className="detail-label">Branch</span>
+          <strong>{row.branch}</strong>
+        </div>
+        <div>
+          <span className="detail-label">Size</span>
+          <strong>{formatBytes(row.size_bytes)}</strong>
+        </div>
+      </div>
+
+      <div className="detail-grid">
+        <Field label="Form ID" value={row.form_id} />
+        <Field label="Original file" value={row.original_filename} />
+        <Field label="Uploaded by" value={row.owner_name ?? '—'} />
+        <Field label="Content type" value={row.content_type} />
+      </div>
+    </Modal>
+  )
+}
+
+export function UploadsPage({ user }: UploadsPageProps) {
+  const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [branch, setBranch] = useState<Branch | ''>('')
+  const [status, setStatus] = useState<RecordStatus | ''>('')
+  const [page, setPage] = useState(1)
+  const [data, setData] = useState<Page<FormRow> | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
+  const [selected, setSelected] = useState<FormRow | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, branch, status])
+
+  const load = useCallback(async () => {
+    setError(null)
+    try {
+      const result = await api.forms({
+        search: debouncedSearch,
+        branch,
+        status,
+        page,
+        limit: PAGE_SIZE,
+      })
+      setData(result)
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not load uploads.')
+    }
+  }, [debouncedSearch, branch, status, page])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const upload = async (file: File) => {
+    setError(null)
+    setNotice(null)
+    if (!ACCEPTED_TYPES.includes(file.type) && !ACCEPTED_PATTERN.test(file.name)) {
+      setError('Choose a PNG, JPEG, TIFF or WebP image of a scanned form.')
+      return
+    }
+    if (file.size === 0) {
+      setError('That file is empty.')
+      return
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setError('Scanned forms must be 25 MB or smaller.')
+      return
+    }
+
+    setUploading(true)
+    try {
+      const row = await api.uploadForm(file)
+      setNotice(
+        row.duplicate
+          ? `${row.form_id} was already uploaded — showing the existing form.`
+          : `${row.form_id} uploaded. It is ready for extraction.`,
+      )
+      if (page === 1) {
+        await load()
+      } else {
+        setPage(1)
+      }
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not upload the form.')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setDragOver(false)
+    const file = event.dataTransfer.files?.[0]
+    if (file) {
+      void upload(file)
+    }
+  }
+
+  const canDeleteSelected =
+    selected !== null && (user.role === 'admin' || selected.owner_id === user.id)
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <div className="heading-line">
+            <h1>Uploads</h1>
+            <span className={`scope-badge ${user.role === 'admin' ? 'admin' : 'user'}`}>
+              {user.role === 'admin' ? 'All branches' : 'Your uploads only'}
+            </span>
+          </div>
+          <p>
+            {user.role === 'admin'
+              ? 'Every scanned form uploaded across the four branches, newest first.'
+              : 'Scanned forms you uploaded from your branch, newest first.'}
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <Notice tone="error" onDismiss={() => setError(null)}>
+          {error}
+        </Notice>
+      )}
+      {notice && (
+        <Notice tone="success" onDismiss={() => setNotice(null)}>
+          {notice}
+        </Notice>
+      )}
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Add a scanned form</h2>
+          <span className="panel-note">One page per upload · stored privately</span>
+        </div>
+
+        <div
+          className={`dropzone${dragOver ? ' over' : ''}${uploading ? ' busy' : ''}`}
+          role="button"
+          tabIndex={0}
+          aria-label="Upload a scanned form"
+          onClick={() => inputRef.current?.click()}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              inputRef.current?.click()
+            }
+          }}
+          onDragOver={(event) => {
+            event.preventDefault()
+            setDragOver(true)
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={onDrop}
+        >
+          <span className="dropzone-icon">
+            <CloudUploadIcon size={26} />
+          </span>
+          <strong>{uploading ? 'Uploading the scan…' : 'Drop a scanned form here'}</strong>
+          <span>or click to choose a PNG, JPEG, TIFF or WebP image · up to 25 MB</span>
+          <span className="dropzone-branch">
+            {user.branch ? (
+              <>
+                Branch is taken from your profile: <strong>{user.branch}</strong>
+              </>
+            ) : (
+              'No branch is assigned to your account — an administrator must set one first.'
+            )}
+          </span>
+          <input
+            ref={inputRef}
+            type="file"
+            accept={ACCEPTED_TYPES.join(',')}
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) {
+                void upload(file)
+              }
+              event.target.value = ''
+            }}
+          />
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="toolbar">
+          <div className="table-search">
+            <SearchIcon />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search form ID or file name"
+              aria-label="Search uploads"
+            />
+          </div>
+
+          <select
+            className="select"
+            value={branch}
+            onChange={(event) => setBranch(event.target.value as Branch | '')}
+            aria-label="Filter by branch"
+          >
+            <option value="">All branches</option>
+            {BRANCHES.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select"
+            value={status}
+            onChange={(event) => setStatus(event.target.value as RecordStatus | '')}
+            aria-label="Filter by status"
+          >
+            <option value="">All statuses</option>
+            <option value="draft">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
+
+        <div className="table-wrap">
+          <table className="table form-table">
+            <thead>
+              <tr>
+                <th>Form</th>
+                <th>Branch</th>
+                <th className="col-hide-narrow">Size</th>
+                <th className="col-hide-narrow">Uploaded</th>
+                <th>Status</th>
+                <th aria-label="Actions" />
+              </tr>
+            </thead>
+            {data === null ? (
+              <LoadingRows columns={6} />
+            ) : (
+              <tbody>
+                {data.items.map((row) => (
+                  <tr key={row.id}>
+                    <td className="form-cell">
+                      <span className="cell-id mono">{row.form_id}</span>
+                      <span className="cell-name">
+                        {user.role === 'admin' && row.owner_name
+                          ? `${row.original_filename} · ${row.owner_name}`
+                          : row.original_filename}
+                      </span>
+                    </td>
+                    <td>{row.branch}</td>
+                    <td className="col-hide-narrow nowrap">{formatBytes(row.size_bytes)}</td>
+                    <td className="col-hide-narrow nowrap">
+                      {formatDateTimeShort(row.created_at)}
+                    </td>
+                    <td>
+                      <StatusPill status={row.status} />
+                    </td>
+                    <td className="cell-action">
+                      <button
+                        className="link-btn with-icon"
+                        onClick={() => setSelected(row)}
+                        aria-label={`Preview ${row.form_id}`}
+                      >
+                        <EyeIcon size={14} /> View
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            )}
+          </table>
+        </div>
+
+        {data !== null && data.items.length === 0 && (
+          <EmptyState
+            title={
+              debouncedSearch || branch || status ? 'No matching uploads' : 'No forms uploaded yet'
+            }
+            hint={
+              debouncedSearch || branch || status
+                ? 'Try a different search term or clear the filters.'
+                : 'Drop a scanned account-opening form above to start the workflow.'
+            }
+          />
+        )}
+
+        {data !== null && data.total > 0 && (
+          <Pager page={data.page} pages={data.pages} total={data.total} onChange={setPage} />
+        )}
+      </section>
+
+      {selected && (
+        <FormPreview
+          row={selected}
+          canDelete={canDeleteSelected}
+          onClose={() => setSelected(null)}
+          onDeleted={() => {
+            setSelected(null)
+            void load()
+          }}
+        />
+      )}
+    </>
+  )
+}

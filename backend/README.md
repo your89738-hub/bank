@@ -56,6 +56,25 @@ An administrator cannot demote, deactivate or delete their own account, and the 
 administrator cannot be removed (D36). A General User must always have a branch, and a
 listing never returns rows another user created (D11, D35).
 
+**Phase 5** — form uploads and stored images (D38):
+
+| Method | Path | Who | Purpose |
+|--------|------|-----|---------|
+| `POST` | `/api/forms?filename=...` | authenticated with a branch | raw image body → stored scan and a `draft` row |
+| `GET` | `/api/forms` | authenticated | list, filtered and paged; a General User sees only their uploads |
+| `GET` | `/api/forms/{form_id}` | owner or admin | one upload's metadata |
+| `GET` | `/api/forms/{form_id}/file` | owner or admin | streams the original image |
+| `DELETE` | `/api/forms/{form_id}` | owner or admin | soft delete; the stored blob is kept |
+
+Uploads accept PNG, JPEG, TIFF and WebP only — identified by magic bytes, not the
+filename or browser type — and are capped at 25 MB. The request body *is* the image,
+with the display name in `?filename=`, so `python-multipart` is not needed. The branch
+comes from the uploader's profile (D13). Uploading the same bytes twice returns the
+first row with `duplicate: true` and HTTP 200 instead of storing a second copy.
+`app/core/storage.py` writes to `OPENFLOW_STORAGE_LOCAL_DIR` by default
+(`backend/var/forms/`, git-ignored), or to MinIO/S3 when `OPENFLOW_STORAGE_BACKEND=s3`
+and the optional `storage` extra (`boto3`) is installed.
+
 ## Configuration
 
 Copy `.env.example` to `.env`. Two layouts are supported:
@@ -81,6 +100,19 @@ Two secrets are generated for you by `../scripts/new-secret.py`:
 
 The encryption key decrypts stored customer data; rotating it makes existing ciphertext
 unreadable, so it is set once and backed up with the database.
+
+Form storage (Phase 5, D38):
+
+| Variable | Purpose |
+|----------|---------|
+| `OPENFLOW_STORAGE_BACKEND` | `local` (default) or `s3` |
+| `OPENFLOW_STORAGE_LOCAL_DIR` | root folder for `local`, default `var/forms` |
+| `OPENFLOW_STORAGE_BUCKET` | bucket name for `s3` |
+| `OPENFLOW_STORAGE_S3_ENDPOINT` | MinIO/S3 endpoint; empty means AWS S3 |
+| `OPENFLOW_STORAGE_S3_REGION` | signing region for `s3` |
+| `OPENFLOW_STORAGE_S3_ACCESS_KEY` / `OPENFLOW_STORAGE_S3_SECRET_KEY` | S3 credentials, `.env` only |
+
+Install the S3 client only when using `s3`: `..\.venv\Scripts\python.exe -m pip install -e ".[storage]"`.
 
 ## Commands
 

@@ -45,6 +45,20 @@ export type Customer = {
   masked: boolean
 }
 
+export type FormRow = {
+  id: string
+  form_id: string
+  branch: Branch
+  original_filename: string
+  content_type: string
+  size_bytes: number
+  status: RecordStatus
+  owner_id: string
+  owner_name: string | null
+  created_at: string
+  duplicate: boolean
+}
+
 export type Page<T> = {
   items: T[]
   total: number

@@ -7,6 +7,7 @@ for anything that leaves the backend. Callers never see `password_hash` by accid
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from bson import ObjectId
@@ -101,6 +102,19 @@ class UserRepository:
             return None
         document = await self._collection.find_one({**self._live(), "_id": object_id})
         return None if document is None else self._to_record(document)
+
+    async def names_for(self, user_ids: Iterable[str]) -> dict[str, str]:
+        """Map ids to display names for tables that show who did something."""
+        object_ids = [parse_user_id(value) for value in user_ids]
+        wanted = [value for value in object_ids if value is not None]
+        if not wanted:
+            return {}
+        cursor = self._collection.find(
+            {"_id": {"$in": wanted}}, projection={"full_name": True}
+        )
+        return {
+            str(document["_id"]): document["full_name"] async for document in cursor
+        }
 
     async def create(
         self,

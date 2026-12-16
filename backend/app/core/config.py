@@ -59,6 +59,33 @@ class Settings(BaseSettings):
                 "OPENFLOW_FIELD_ENCRYPTION_KEY is not configured; see backend/.env"
             )
 
+    # File storage (§7, D38). `local` keeps form images on disk so development needs no
+    # MinIO; `s3` points the same interface at MinIO or any S3-compatible service.
+    storage_backend: str = "local"
+    storage_local_dir: str = "var/forms"
+    storage_bucket: str = "openflow-forms"
+    storage_s3_endpoint: str = ""
+    storage_s3_region: str = "us-east-1"
+    storage_s3_access_key: str = ""
+    storage_s3_secret_key: str = ""
+
+    @property
+    def use_s3_storage(self) -> bool:
+        return self.storage_backend.strip().lower() == "s3"
+
+    def require_s3(self) -> None:
+        """S3 credentials are secrets, so they only ever come from `.env`."""
+        if not self.use_s3_storage:
+            return
+        missing = [
+            name
+            for name in ("storage_bucket", "storage_s3_access_key", "storage_s3_secret_key")
+            if not getattr(self, name)
+        ]
+        if missing:
+            names = ", ".join(f"OPENFLOW_{name.upper()}" for name in missing)
+            raise RuntimeError(f"{names} not configured for S3 storage; see backend/.env")
+
 
 @lru_cache
 def get_settings() -> Settings:

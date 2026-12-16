@@ -38,6 +38,21 @@ export function formatKyat(value: number): string {
   return `${value.toLocaleString('en-US')} Ks`
 }
 
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`
+  }
+  const units = ['KB', 'MB', 'GB']
+  let value = bytes / 1024
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  const rounded = value >= 10 ? Math.round(value).toString() : value.toFixed(1)
+  return `${rounded} ${units[unit]}`
+}
+
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (parts.length === 0) {

@@ -6,6 +6,7 @@ import type {
   Branch,
   Customer,
   DashboardSummary,
+  FormRow,
   LoginResult,
   Page,
   RecordStatus,
@@ -73,7 +74,8 @@ function readMessage(body: unknown, status: number): string {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken()
   const headers = new Headers(init.headers)
-  if (init.body) {
+  // A string body is JSON; a File/Blob body keeps the browser's own content type.
+  if (typeof init.body === 'string') {
     headers.set('Content-Type', 'application/json')
   }
   if (token) {
@@ -106,6 +108,38 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     return undefined as T
   }
   return (await response.json()) as T
+}
+
+/** Binary responses (form scans) bypass the JSON reader but share the auth/error rules. */
+async function requestBlob(path: string): Promise<Blob> {
+  const token = getToken()
+  const headers = new Headers()
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
+  let response: Response
+  try {
+    response = await fetch(path, { headers })
+  } catch {
+    throw new ApiError(0, 'Cannot reach the server. Is the backend running?')
+  }
+
+  if (response.status === 401 && token) {
+    setToken(null)
+    unauthorizedHandler?.()
+  }
+
+  if (!response.ok) {
+    let body: unknown = null
+    try {
+      body = await response.json()
+    } catch {
+      body = null
+    }
+    throw new ApiError(response.status, readMessage(body, response.status))
+  }
+  return await response.blob()
 }
 
 type Query = Record<string, string | number | boolean | null | undefined>
@@ -168,6 +202,37 @@ export const api = {
 
   deleteCustomer(id: string): Promise<void> {
     return request(`/api/customers/${id}`, { method: 'DELETE' })
+  },
+
+  forms(query: {
+    search?: string
+    branch?: Branch | ''
+    status?: RecordStatus | ''
+    page?: number
+    limit?: number
+  }): Promise<Page<FormRow>> {
+    return request(
+      withQuery('/api/forms', {
+        ...query,
+        branch: query.branch || undefined,
+        status: query.status || undefined,
+      }),
+    )
+  },
+
+  uploadForm(file: File): Promise<FormRow> {
+    return request(withQuery('/api/forms', { filename: file.name }), {
+      method: 'POST',
+      body: file,
+    })
+  },
+
+  formBlob(formId: string): Promise<Blob> {
+    return requestBlob(`/api/forms/${formId}/file`)
+  },
+
+  deleteForm(formId: string): Promise<void> {
+    return request(`/api/forms/${formId}`, { method: 'DELETE' })
   },
 
   users(query: {

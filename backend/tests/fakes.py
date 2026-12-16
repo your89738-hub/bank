@@ -7,14 +7,18 @@ is *not* simulated; masking is, because the API contract depends on it.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Iterable
 from datetime import UTC, datetime
 from itertools import count
+from pathlib import Path
 from typing import Any
 
 from app.core.masking import mask_address, mask_name, mask_nrc, mask_phone
+from app.core.storage import LocalStorage, StagedFile, StorageBackend, StoredBlob
 from app.models.enums import AccountType, AuditAction, Branch, RecordStatus, UserRole
 from app.services.audit import AuditEvent
 from app.services.customers import CustomerRow
+from app.services.forms import FormFile, FormRow
 from app.services.users import UserPublic, UserRecord, normalise_email
 
 OWNER_ID = "507f1f77bcf86cd799439011"
@@ -80,6 +84,14 @@ class FakeUserRepository:
 
     async def find_by_id(self, user_id: str) -> UserRecord | None:
         return self.records.get(user_id)
+
+    async def names_for(self, user_ids: Iterable[str]) -> dict[str, str]:
+        wanted = set(user_ids)
+        return {
+            record.id: record.full_name
+            for record in self.records.values()
+            if record.id in wanted
+        }
 
     def _live(self) -> list[UserRecord]:
         return [record for record in self.records.values() if record.id not in self.deleted]
@@ -404,3 +416,184 @@ class FakeCustomerRepository:
         for document in self._visible(viewer):
             tallies[document["branch"]] = tallies.get(document["branch"], 0) + 1
         return sorted(tallies.items(), key=lambda item: (-item[1], item[0]))
+
+
+class FakeStorage(StorageBackend):
+    """Real staging on disk (so size/hash checks run) with blobs held in memory."""
+
+    def __init__(self, root: Path) -> None:
+        self._disk = LocalStorage(root)
+        self.bucket = "test-bucket"
+        self.blobs: dict[str, bytes] = {}
+
+    async def stage(self, chunks: AsyncIterator[bytes], *, max_bytes: int) -> StagedFile:
+        return await self._disk.stage(chunks, max_bytes=max_bytes)
+
+    async def commit(self, staged: StagedFile, key: str) -> StoredBlob:
+        self.blobs[key] = staged.path.read_bytes()
+        await self._disk.discard(staged)
+        return StoredBlob(key=key, sha256=staged.sha256, size_bytes=staged.size)
+
+    async def discard(self, staged: StagedFile) -> None:
+        await self._disk.discard(staged)
+
+    async def stream(self, key: str) -> AsyncIterator[bytes]:
+        data = self.blobs[key]
+        for start in range(0, len(data), 65_536):
+            yield data[start : start + 65_536]
+
+    async def delete(self, key: str) -> None:
+        self.blobs.pop(key, None)
+
+    async def exists(self, key: str) -> bool:
+        return key in self.blobs
+
+
+def make_form(
+    *,
+    form_id: str = "FRM-2026-ABC123",
+    owner_id: str = OWNER_ID,
+    branch: Branch = Branch.MEIKTILA,
+    original_filename: str = "scan.png",
+    content_type: str = "image/png",
+    size_bytes: int = 1024,
+    status: RecordStatus = RecordStatus.DRAFT,
+    sha256: str = "a" * 64,
+    object_key: str | None = None,
+    created_at: datetime | None = None,
+) -> dict:
+    return {
+        "_id": next_id(),
+        "form_id": form_id,
+        "owner_id": owner_id,
+        "branch": branch.value,
+        "original_filename": original_filename,
+        "content_type": content_type,
+        "size_bytes": size_bytes,
+        "sha256": sha256,
+        "bucket": "test-bucket",
+        "object_key": object_key or f"forms/{owner_id}/{sha256}.png",
+        "status": status.value,
+        "created_at": created_at or datetime.now(UTC),
+    }
+
+
+class FakeFormRepository:
+    """Same surface as `app.services.forms.FormRepository`."""
+
+    def __init__(self, *documents: dict) -> None:
+        self.documents: list[dict] = list(documents)
+        self.received: list[str] = []
+
+    def _visible(self, viewer: UserPublic) -> list[dict]:
+        if viewer.is_admin:
+            return list(self.documents)
+        return [d for d in self.documents if d["owner_id"] == viewer.id]
+
+    @staticmethod
+    def _row(document: dict) -> FormRow:
+        return FormRow(
+            id=document["_id"],
+            form_id=document["form_id"],
+            branch=document["branch"],
+            original_filename=document["original_filename"],
+            content_type=document["content_type"],
+            size_bytes=document["size_bytes"],
+            status=document["status"],
+            owner_id=document["owner_id"],
+            created_at=document["created_at"],
+        )
+
+    async def find_duplicate(self, owner_id: str, sha256: str) -> FormRow | None:
+        for document in self.documents:
+            if document["owner_id"] == owner_id and document["sha256"] == sha256:
+                return self._row(document)
+        return None
+
+    async def create(
+        self,
+        *,
+        viewer: UserPublic,
+        branch: Branch,
+        form_id: str,
+        original_filename: str,
+        content_type: str,
+        size_bytes: int,
+        sha256: str,
+        bucket: str,
+        object_key: str,
+    ) -> tuple[FormRow, bool]:
+        existing = await self.find_duplicate(viewer.id, sha256)
+        if existing is not None:
+            return existing.model_copy(update={"duplicate": True}), True
+        document = {
+            "_id": next_id(),
+            "form_id": form_id,
+            "owner_id": viewer.id,
+            "branch": branch.value,
+            "original_filename": original_filename,
+            "content_type": content_type,
+            "size_bytes": size_bytes,
+            "sha256": sha256,
+            "bucket": bucket,
+            "object_key": object_key,
+            "status": RecordStatus.DRAFT.value,
+            "created_at": datetime.now(UTC),
+        }
+        self.documents.append(document)
+        return self._row(document), False
+
+    async def mark_received(self, form_id: str, *, message: str | None = None) -> None:
+        self.received.append(form_id)
+
+    async def list_rows(
+        self,
+        viewer: UserPublic,
+        *,
+        search: str | None = None,
+        branch: Branch | None = None,
+        status: RecordStatus | None = None,
+        page: int = 1,
+        limit: int = 20,
+    ) -> tuple[list[FormRow], int]:
+        rows = self._visible(viewer)
+        if branch is not None:
+            rows = [r for r in rows if r["branch"] == branch.value]
+        if status is not None:
+            rows = [r for r in rows if r["status"] == status.value]
+        if search:
+            needle = search.strip().lower()
+            rows = [
+                r
+                for r in rows
+                if needle in r["form_id"].lower()
+                or needle in r["original_filename"].lower()
+            ]
+        rows.sort(key=lambda r: r["created_at"], reverse=True)
+        window = rows[(page - 1) * limit : page * limit]
+        return [self._row(row) for row in window], len(rows)
+
+    async def get_row(self, viewer: UserPublic, form_id: str) -> FormRow | None:
+        for document in self._visible(viewer):
+            if document["form_id"] == form_id:
+                return self._row(document)
+        return None
+
+    async def get_file(self, viewer: UserPublic, form_id: str) -> FormFile | None:
+        for document in self._visible(viewer):
+            if document["form_id"] == form_id:
+                return FormFile(
+                    key=document["object_key"],
+                    content_type=document["content_type"],
+                    filename=document["original_filename"],
+                    size_bytes=document["size_bytes"],
+                )
+        return None
+
+    async def soft_delete(self, viewer: UserPublic, form_id: str) -> bool:
+        for document in self._visible(viewer):
+            if document["form_id"] == form_id:
+                self.documents.remove(document)
+                return True
+        return False
+
