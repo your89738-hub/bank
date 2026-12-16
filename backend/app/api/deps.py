@@ -16,6 +16,8 @@ from app.core.storage import StorageBackend
 from app.core.storage import get_storage as _get_storage
 from app.services.audit import AuditRepository
 from app.services.customers import CustomerRepository
+from app.services.engine import ExtractionEngine, LocalExtractionEngine
+from app.services.extractions import ExtractionRepository
 from app.services.forms import FormRepository
 from app.services.users import UserRepository
 
@@ -46,6 +48,17 @@ def get_forms(
     database: Annotated[AsyncDatabase, Depends(get_database)],
 ) -> FormRepository:
     return FormRepository(database)
+
+
+def get_extractions(
+    database: Annotated[AsyncDatabase, Depends(get_database)],
+) -> ExtractionRepository:
+    return ExtractionRepository(database)
+
+
+def get_engine() -> ExtractionEngine:
+    """The local AI engine of §5 steps 3–4 (D39/D40); overridden in tests."""
+    return LocalExtractionEngine()
 
 
 def get_audit(

@@ -10,7 +10,9 @@ Implements the local pipeline of §5 under three binding decisions:
 
 Phase 6 is delivered (D39). The engine is local-only and returns field values with
 per-field confidence plus evidence; it never writes to MongoDB and never calls RPA.
-No external Cloud AI API is used (§8).
+No external Cloud AI API is used (§8). The backend consumes `extract_form` through
+`backend/app/services/engine.py` for Phase 7 orchestration (D40): it validates the
+result and stores an encrypted draft, and drops `evidence` before persistence/audit.
 
 ## Pipeline
 

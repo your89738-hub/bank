@@ -8,6 +8,7 @@ export type AuditAction =
   | 'login'
   | 'logout'
   | 'upload'
+  | 'extract'
   | 'verify'
   | 'approve'
   | 'reject'
@@ -57,6 +58,56 @@ export type FormRow = {
   owner_name: string | null
   created_at: string
   duplicate: boolean
+}
+
+export type IssueSeverity = 'error' | 'warning'
+
+export type ExtractedFieldValues = {
+  full_name: string | null
+  nrc_number: string | null
+  date_of_birth: string | null
+  phone_number: string | null
+  address: string | null
+  branch: Branch | null
+  account_type: AccountType | null
+  initial_deposit: number | null
+}
+
+export type ExtractionConfidence = Record<keyof ExtractedFieldValues, number | null>
+
+export type NrcDigits = {
+  township: string | null
+  serial: string | null
+}
+
+export type ValidationIssue = {
+  field: string | null
+  code: string
+  message: string
+  severity: IssueSeverity
+}
+
+export type ValidationReport = {
+  passed: boolean
+  issues: ValidationIssue[]
+  missing_fields: string[]
+}
+
+export type Extraction = {
+  id: string
+  form_id: string
+  fields: ExtractedFieldValues
+  confidence: ExtractionConfidence
+  nrc_digits: NrcDigits
+  warnings: string[]
+  validation: ValidationReport
+  template_version: string
+  engine_version: string
+  attempt: number
+  image: Record<string, unknown>
+  field_boxes: Record<string, unknown>
+  timings_ms: Record<string, number>
+  created_at: string
 }
 
 export type Page<T> = {
@@ -123,6 +174,7 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   login: 'Sign in',
   logout: 'Sign out',
   upload: 'Upload',
+  extract: 'Extract',
   verify: 'Verify',
   approve: 'Approve',
   reject: 'Reject',

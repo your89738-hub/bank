@@ -8,6 +8,7 @@ is *not* simulated; masking is, because the API contract depends on it.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterable
+from copy import deepcopy
 from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
@@ -15,9 +16,18 @@ from typing import Any
 
 from app.core.masking import mask_address, mask_name, mask_nrc, mask_phone
 from app.core.storage import LocalStorage, StagedFile, StorageBackend, StoredBlob
-from app.models.enums import AccountType, AuditAction, Branch, RecordStatus, UserRole
+from app.models.enums import (
+    AccountType,
+    AuditAction,
+    Branch,
+    PipelineStage,
+    RecordStatus,
+    StageState,
+    UserRole,
+)
 from app.services.audit import AuditEvent
 from app.services.customers import CustomerRow
+from app.services.extractions import ExtractionRow
 from app.services.forms import FormFile, FormRow
 from app.services.users import UserPublic, UserRecord, normalise_email
 
@@ -484,6 +494,8 @@ class FakeFormRepository:
     def __init__(self, *documents: dict) -> None:
         self.documents: list[dict] = list(documents)
         self.received: list[str] = []
+        self.stages: dict[tuple[str, str], tuple[StageState, str | None]] = {}
+        self.stage_history: list[tuple[str, str, str, str | None]] = []
 
     def _visible(self, viewer: UserPublic) -> list[dict]:
         if viewer.is_admin:
@@ -546,6 +558,23 @@ class FakeFormRepository:
     async def mark_received(self, form_id: str, *, message: str | None = None) -> None:
         self.received.append(form_id)
 
+    async def start_stage(
+        self, form_id: str, stage: PipelineStage, *, message: str | None = None
+    ) -> None:
+        self.stages[(form_id, stage.value)] = (StageState.RUNNING, message)
+        self.stage_history.append((form_id, stage.value, StageState.RUNNING.value, message))
+
+    async def finish_stage(
+        self,
+        form_id: str,
+        stage: PipelineStage,
+        *,
+        state: StageState = StageState.DONE,
+        message: str | None = None,
+    ) -> None:
+        self.stages[(form_id, stage.value)] = (state, message)
+        self.stage_history.append((form_id, stage.value, state.value, message))
+
     async def list_rows(
         self,
         viewer: UserPublic,
@@ -596,4 +625,123 @@ class FakeFormRepository:
                 self.documents.remove(document)
                 return True
         return False
+
+
+def make_engine_result(
+    *,
+    fields: dict[str, Any] | None = None,
+    confidence: dict[str, Any] | None = None,
+    nrc_digits: dict[str, Any] | None = None,
+    warnings: list[str] | None = None,
+    **overrides: Any,
+) -> dict[str, Any]:
+    """A valid Phase 6 `extract_form(...).to_dict()` payload for fake-engine tests."""
+    payload: dict[str, Any] = {
+        "engine_version": "openflow-ai-0.6.0",
+        "template_id": "openflow-account-opening",
+        "template_version": "v1-provisional",
+        "fields": {
+            "full_name": None,
+            "nrc_number": None,
+            "date_of_birth": "1990-05-04",
+            "phone_number": "09771234567",
+            "address": None,
+            "branch": None,
+            "account_type": "Savings",
+            "initial_deposit": 50000,
+        },
+        "confidence": {
+            "full_name": None,
+            "nrc_number": 0.92,
+            "date_of_birth": 0.95,
+            "phone_number": 0.9,
+            "address": None,
+            "branch": None,
+            "account_type": 0.96,
+            "initial_deposit": 0.93,
+        },
+        "nrc_digits": {"township": "12", "serial": "123456"},
+        "warnings": [],
+        "image": {
+            "original_size": [1000, 1414],
+            "canonical_size": [1000, 1414],
+            "page": {"method": "contour", "confidence": 0.97},
+        },
+        "field_boxes": {"date_of_birth": {"kind": "date_digits", "box": {"x": 1, "y": 2}}},
+        "evidence": {"phone_number": {"digits": "09771234567"}},
+        "timings_ms": {"preprocess": 12.5, "extract": 20.0, "total": 32.5},
+    }
+    if fields:
+        payload["fields"] = {**payload["fields"], **fields}
+    if confidence:
+        payload["confidence"] = {**payload["confidence"], **confidence}
+    if nrc_digits is not None:
+        payload["nrc_digits"] = {**payload["nrc_digits"], **nrc_digits}
+    if warnings is not None:
+        payload["warnings"] = list(warnings)
+    payload.update(overrides)
+    return deepcopy(payload)
+
+
+class FakeExtractionEngine:
+    """Deterministic stand-in for `LocalExtractionEngine`."""
+
+    def __init__(
+        self,
+        result: dict[str, Any] | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self.result = result if result is not None else make_engine_result()
+        self.error = error
+        self.calls = 0
+        self.images: list[bytes] = []
+
+    def extract(self, image: bytes) -> dict[str, Any]:
+        self.calls += 1
+        self.images.append(image)
+        if self.error is not None:
+            raise self.error
+        return deepcopy(self.result)
+
+
+class FakeExtractionRepository:
+    """Same surface as `app.services.extractions.ExtractionRepository`."""
+
+    def __init__(self) -> None:
+        self.rows: list[ExtractionRow] = []
+        self.saved: list[dict[str, Any]] = []
+        self.error: Exception | None = None
+
+    async def save(self, **kwargs: Any) -> ExtractionRow:
+        if self.error is not None:
+            raise self.error
+        form_id = kwargs["form_id"]
+        attempt = (
+            max((row.attempt for row in self.rows if row.form_id == form_id), default=0) + 1
+        )
+        row = ExtractionRow(
+            id=next_id(),
+            form_id=form_id,
+            fields=kwargs["fields"],
+            confidence=kwargs["confidence"],
+            nrc_digits=kwargs["nrc_digits"],
+            warnings=list(kwargs["warnings"]),
+            validation=kwargs["validation"],
+            template_version=kwargs["template_version"],
+            engine_version=kwargs["engine_version"],
+            attempt=attempt,
+            image=dict(kwargs["image"]),
+            field_boxes=dict(kwargs["field_boxes"]),
+            timings_ms=dict(kwargs["timings_ms"]),
+            created_at=datetime.now(UTC),
+        )
+        self.rows.append(row)
+        self.saved.append(kwargs)
+        return row
+
+    async def latest(self, form_id: str) -> ExtractionRow | None:
+        candidates = [row for row in self.rows if row.form_id == form_id]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda row: row.attempt)
 

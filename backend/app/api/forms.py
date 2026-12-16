@@ -1,11 +1,13 @@
-"""Form uploads and their stored images (§5 step 1, §6 `bank_forms`, D38).
+"""Form uploads, stored images and Phase 7 extraction (§5 steps 1–7, D38, D40).
 
 The upload takes the raw request body instead of a multipart part: `python-multipart` is
 not part of the stack (§7) and a single image per request needs no envelope. The filename
 travels as `?filename=...`; the content type is sniffed from the bytes.
 
-`POST /api/forms` is the only write. A General User gets their own uploads in the list, an
-administrator gets every upload; the same scope guards the image and the soft delete.
+`POST /api/forms` stores the scan; `POST /api/forms/{form_id}/extract` runs the local
+engine, validation and draft persistence synchronously (the stack has no Celery/Redis
+worker, D40) and `GET /api/forms/{form_id}/extraction` returns the latest attempt. A
+General User only reaches their own uploads; an administrator reaches every upload.
 """
 
 from __future__ import annotations
@@ -25,7 +27,14 @@ from fastapi import (
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
-from app.api.deps import get_audit, get_forms, get_storage, get_users
+from app.api.deps import (
+    get_audit,
+    get_engine,
+    get_extractions,
+    get_forms,
+    get_storage,
+    get_users,
+)
 from app.core.permissions import CurrentUser
 from app.core.storage import (
     MAX_UPLOAD_BYTES,
@@ -38,6 +47,18 @@ from app.core.storage import (
 )
 from app.models.enums import AuditAction, Branch, RecordStatus
 from app.services.audit import AuditRepository
+from app.services.engine import (
+    EngineContractError,
+    EngineFailure,
+    EngineInputError,
+    ExtractionEngine,
+)
+from app.services.extraction import (
+    ExtractionFailedError,
+    ExtractionService,
+    FormNotFoundError,
+)
+from app.services.extractions import ExtractionRepository, ExtractionRow
 from app.services.forms import FormRepository, FormRow, new_form_id
 from app.services.users import UserRepository
 
@@ -232,6 +253,125 @@ async def read_form_file(
             "Cache-Control": "private, max-age=60",
         },
     )
+
+
+async def _audit_extract(
+    audit: AuditRepository,
+    request: Request,
+    user: CurrentUser,
+    form_id: str,
+    detail: dict,
+) -> None:
+    await audit.record(
+        action=AuditAction.EXTRACT,
+        entity="bank_forms",
+        actor_id=user.id,
+        actor_role=user.role,
+        entity_id=form_id,
+        detail=detail,
+        ip_address=_client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+
+
+@router.post(
+    "/{form_id}/extract",
+    response_model=ExtractionRow,
+    status_code=status.HTTP_201_CREATED,
+)
+async def extract_form_fields(
+    form_id: str,
+    request: Request,
+    user: CurrentUser,
+    forms: Annotated[FormRepository, Depends(get_forms)],
+    extractions: Annotated[ExtractionRepository, Depends(get_extractions)],
+    storage: Annotated[StorageBackend, Depends(get_storage)],
+    engine: Annotated[ExtractionEngine, Depends(get_engine)],
+    audit: Annotated[AuditRepository, Depends(get_audit)],
+) -> ExtractionRow:
+    """Run §5 steps 3–7 and append one draft attempt. Never approves or starts RPA."""
+    service = ExtractionService(forms, extractions, storage, engine)
+    try:
+        row = await service.run(user, form_id)
+    except FormNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Form not found"
+        ) from error
+    except EngineInputError as error:
+        await _audit_extract(
+            audit,
+            request,
+            user,
+            form_id,
+            {"result": "failed", "error_type": type(error).__name__},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(error),
+        ) from error
+    except EngineFailure as error:
+        await _audit_extract(
+            audit,
+            request,
+            user,
+            form_id,
+            {"result": "failed", "error_type": type(error).__name__},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
+    except (EngineContractError, ExtractionFailedError) as error:
+        await _audit_extract(
+            audit,
+            request,
+            user,
+            form_id,
+            {"result": "failed", "error_type": type(error).__name__},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(error),
+        ) from error
+
+    await _audit_extract(
+        audit,
+        request,
+        user,
+        form_id,
+        {
+            "result": "success",
+            "attempt": row.attempt,
+            "template_version": row.template_version,
+            "engine_version": row.engine_version,
+            "validation_passed": row.validation.passed,
+            "issue_count": len(row.validation.issues),
+            "missing_fields": list(row.validation.missing_fields),
+        },
+    )
+    return row
+
+
+@router.get("/{form_id}/extraction", response_model=ExtractionRow)
+async def read_form_extraction(
+    form_id: str,
+    user: CurrentUser,
+    forms: Annotated[FormRepository, Depends(get_forms)],
+    extractions: Annotated[ExtractionRepository, Depends(get_extractions)],
+) -> ExtractionRow:
+    """Latest extraction draft for a form inside the viewer's scope."""
+    form = await forms.get_row(user, form_id)
+    if form is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Form not found"
+        )
+    extraction = await extractions.latest(form_id)
+    if extraction is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No extraction yet for this form",
+        )
+    return extraction
 
 
 @router.get("/{form_id}", response_model=FormRow)

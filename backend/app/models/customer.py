@@ -29,6 +29,56 @@ MIN_AGE_YEARS = 16
 MAX_AGE_YEARS = 120
 MAX_DEPOSIT_MMK = 1_000_000_000
 
+def check_nrc(value: str) -> str:
+    if not NRC_PATTERN.match(value):
+        raise ValueError("NRC must look like 12/ABC(N)123456")
+    return value
+
+
+def check_phone(value: str) -> str:
+    if not PHONE_PATTERN.match(value):
+        raise ValueError("phone must be 09 followed by 7-9 digits, or +959")
+    return value
+
+
+def check_date_of_birth(value: date, *, today: date | None = None) -> date:
+    current = today or date.today()
+    if value > current:
+        raise ValueError("date of birth cannot be in the future")
+    if value > current - timedelta(days=365 * MIN_AGE_YEARS):
+        raise ValueError(f"customer must be at least {MIN_AGE_YEARS} years old")
+    if value < current - timedelta(days=365 * MAX_AGE_YEARS):
+        raise ValueError(f"date of birth cannot be more than {MAX_AGE_YEARS} years ago")
+    return value
+
+
+def check_deposit(value: object) -> object:
+    """MMK has no minor unit in practice; reject fractional input early."""
+    if isinstance(value, float) and not value.is_integer():
+        raise ValueError("initial deposit must be whole kyat")
+    return value
+
+
+class ExtractedFields(BaseModel):
+    """The eight §6.1 keys while a form is still an extraction draft (Phase 7).
+
+    Unlike `CustomerFields`, this shape accepts missing and semantically invalid machine
+    reads: `extracted_data` records what the engine read so the step-8 screen can show
+    it and the user can correct it. Format and cross-field checks live in the Phase 7
+    validation service; only the type/enum boundaries are enforced here.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    full_name: Annotated[str, Field(max_length=120)] | None = None
+    nrc_number: Annotated[str, Field(max_length=40)] | None = None
+    date_of_birth: date | None = None
+    phone_number: Annotated[str, Field(max_length=15)] | None = None
+    address: Annotated[str, Field(max_length=250)] | None = None
+    branch: Branch | None = None
+    account_type: AccountType | None = None
+    initial_deposit: int | None = None
+
 
 class CustomerFields(BaseModel):
     """Exactly the eight fields of §6.1 — no more, no less."""
@@ -47,36 +97,22 @@ class CustomerFields(BaseModel):
     @field_validator("nrc_number")
     @classmethod
     def _check_nrc(cls, value: str) -> str:
-        if not NRC_PATTERN.match(value):
-            raise ValueError("NRC must look like 12/ABC(N)123456")
-        return value
+        return check_nrc(value)
 
     @field_validator("phone_number")
     @classmethod
     def _check_phone(cls, value: str) -> str:
-        if not PHONE_PATTERN.match(value):
-            raise ValueError("phone must be 09 followed by 7-9 digits, or +959")
-        return value
+        return check_phone(value)
 
     @field_validator("date_of_birth")
     @classmethod
     def _check_age(cls, value: date) -> date:
-        today = date.today()
-        if value > today:
-            raise ValueError("date of birth cannot be in the future")
-        if value > today - timedelta(days=365 * MIN_AGE_YEARS):
-            raise ValueError(f"customer must be at least {MIN_AGE_YEARS} years old")
-        if value < today - timedelta(days=365 * MAX_AGE_YEARS):
-            raise ValueError(f"date of birth cannot be more than {MAX_AGE_YEARS} years ago")
-        return value
+        return check_date_of_birth(value)
 
     @field_validator("initial_deposit", mode="before")
     @classmethod
     def _whole_kyat(cls, value: object) -> object:
-        """MMK has no minor unit in practice; reject fractional input early."""
-        if isinstance(value, float) and not value.is_integer():
-            raise ValueError("initial deposit must be whole kyat")
-        return value
+        return check_deposit(value)
 
 
 class FieldConfidence(BaseModel):

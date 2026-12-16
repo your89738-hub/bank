@@ -6,6 +6,7 @@ import type {
   Branch,
   Customer,
   DashboardSummary,
+  Extraction,
   FormRow,
   LoginResult,
   Page,
@@ -229,6 +230,14 @@ export const api = {
 
   formBlob(formId: string): Promise<Blob> {
     return requestBlob(`/api/forms/${formId}/file`)
+  },
+
+  extractForm(formId: string): Promise<Extraction> {
+    return request(`/api/forms/${formId}/extract`, { method: 'POST' })
+  },
+
+  formExtraction(formId: string): Promise<Extraction> {
+    return request(`/api/forms/${formId}/extraction`)
   },
 
   deleteForm(formId: string): Promise<void> {

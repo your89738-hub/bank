@@ -75,6 +75,25 @@ first row with `duplicate: true` and HTTP 200 instead of storing a second copy.
 (`backend/var/forms/`, git-ignored), or to MinIO/S3 when `OPENFLOW_STORAGE_BACKEND=s3`
 and the optional `storage` extra (`boto3`) is installed.
 
+**Phase 7** — extraction orchestration, validation and drafts (D40):
+
+| Method | Path | Who | Purpose |
+|--------|------|-----|---------|
+| `POST` | `/api/forms/{form_id}/extract` | owner or admin | run §5 steps 3–7 and append one draft attempt (201) |
+| `GET` | `/api/forms/{form_id}/extraction` | owner or admin | latest extraction draft for the form |
+
+The endpoints run synchronously because the §7 stack has no Celery/Redis worker. The
+service reads the stored scan, calls the local engine in `../ai-engine/` (override with
+`OPENFLOW_AI_ENGINE_DIR`), records the `preprocess`, `extract` and `validate` stages in
+`processing_status`, validates the eight D10 fields and cross-field rules, and stores
+the draft in `extracted_data` (unique per form and attempt; re-runs append). The source
+uploader's branch is always assembled into the draft (D13). Drafts never approve a
+customer or trigger RPA — human verification is Phase 8. Sensitive draft fields
+(`nrc_number`, `phone_number`, `address`, NRC digit groups) are encrypted at rest with
+the field-bound cipher; engine evidence is never stored or audited, and the `extract`
+audit entry carries only non-PII detail. Error mapping: decode/input 422, engine
+unavailable 503, contract/persistence failure 500, unknown or out-of-scope form 404.
+
 ## Configuration
 
 Copy `.env.example` to `.env`. Two layouts are supported:
@@ -113,6 +132,12 @@ Form storage (Phase 5, D38):
 | `OPENFLOW_STORAGE_S3_ACCESS_KEY` / `OPENFLOW_STORAGE_S3_SECRET_KEY` | S3 credentials, `.env` only |
 
 Install the S3 client only when using `s3`: `..\.venv\Scripts\python.exe -m pip install -e ".[storage]"`.
+
+Extraction engine (Phase 7, D40):
+
+| Variable | Purpose |
+|----------|---------|
+| `OPENFLOW_AI_ENGINE_DIR` | path to the local `ai-engine` directory; empty uses `../ai-engine` relative to the repository |
 
 ## Commands
 

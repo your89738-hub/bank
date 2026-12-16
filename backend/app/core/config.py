@@ -1,6 +1,7 @@
 """Application settings loaded from environment variables and `.env`."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -72,6 +73,16 @@ class Settings(BaseSettings):
     @property
     def use_s3_storage(self) -> bool:
         return self.storage_backend.strip().lower() == "s3"
+
+    # Local extraction engine (Phase 7, D39/D40). Empty means `<repo>/ai-engine`, resolved
+    # relative to this backend package so no build step is needed.
+    ai_engine_dir: str = ""
+
+    @property
+    def ai_engine_path(self) -> Path:
+        if self.ai_engine_dir.strip():
+            return Path(self.ai_engine_dir).expanduser().resolve()
+        return Path(__file__).resolve().parents[3] / "ai-engine"
 
     def require_s3(self) -> None:
         """S3 credentials are secrets, so they only ever come from `.env`."""

@@ -17,7 +17,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from app.models.customer import CustomerFields, FieldConfidence
+from app.models.customer import CustomerFields, ExtractedFields, FieldConfidence
 from app.models.enums import (
     AuditAction,
     Branch,
@@ -27,6 +27,7 @@ from app.models.enums import (
     StageState,
     UserRole,
 )
+from app.models.extraction import NrcDigits, ValidationReport
 
 ObjectIdStr = Annotated[str, Field(pattern=r"^[a-f0-9]{24}$")]
 BusinessId = Annotated[str, Field(min_length=8, max_length=64)]
@@ -92,15 +93,23 @@ class BankForm(DocumentMeta):
 class ExtractedData(DocumentMeta):
     """Machine output for one form (§5 steps 5–7).
 
-    `fields` holds the eight §6.1 values; free-text fields hold the user's entry (D18).
+    `fields` holds the eight §6.1 keys while the draft is still partial; free-text fields
+    hold the user's entry after step 8 (D18). `nrc_digits` keeps the recognised digit
+    groups separately because `nrc_number` waits for the user's letters (D39).
     """
 
     form_id: BusinessId
-    fields: CustomerFields
+    fields: ExtractedFields
     confidence: FieldConfidence = Field(default_factory=FieldConfidence)
     template_version: str = Field(min_length=1, max_length=32)
     engine_version: str = Field(min_length=1, max_length=64)
     attempt: int = Field(default=1, ge=1)
+    nrc_digits: NrcDigits = Field(default_factory=NrcDigits)
+    warnings: list[str] = Field(default_factory=list)
+    validation: ValidationReport = Field(default_factory=ValidationReport)
+    image: dict[str, Any] = Field(default_factory=dict)
+    field_boxes: dict[str, Any] = Field(default_factory=dict)
+    timings_ms: dict[str, float] = Field(default_factory=dict)
 
 
 # --- review and approval -----------------------------------------------------------
@@ -190,6 +199,7 @@ __all__ = [
     "CustomerFields",
     "DocumentMeta",
     "ExtractedData",
+    "ExtractedFields",
     "FieldChange",
     "FieldConfidence",
     "Notification",

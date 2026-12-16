@@ -62,9 +62,17 @@ class AuditAction(StrEnum):
     LOGIN = "login"
     LOGOUT = "logout"
     UPLOAD = "upload"
+    EXTRACT = "extract"
     VERIFY = "verify"
     APPROVE = "approve"
     REJECT = "reject"
     DELETE = "delete"
     USER_MANAGE = "user_manage"
     EXPORT = "export"
+
+
+class IssueSeverity(StrEnum):
+    """How seriously a Phase 7 validation finding affects the draft."""
+
+    ERROR = "error"
+    WARNING = "warning"

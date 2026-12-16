@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 
 import { ApiError, api } from '../api'
+import { ExtractionDraft } from '../components/ExtractionDraft'
 import { CloudUploadIcon, EyeIcon, SearchIcon, TrashIcon } from '../components/icons'
 import {
   EmptyState,
@@ -14,6 +15,7 @@ import { formatBytes, formatDateTime, formatDateTimeShort } from '../format'
 import {
   BRANCHES,
   type Branch,
+  type Extraction,
   type FormRow,
   type Page,
   type RecordStatus,
@@ -49,6 +51,10 @@ function FormPreview({ row, canDelete, onClose, onDeleted }: FormPreviewProps) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [extraction, setExtraction] = useState<Extraction | null>(null)
+  const [extractionLoading, setExtractionLoading] = useState(true)
+  const [extracting, setExtracting] = useState(false)
+  const [extractionError, setExtractionError] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -75,6 +81,49 @@ function FormPreview({ row, canDelete, onClose, onDeleted }: FormPreviewProps) {
       }
     }
   }, [row.form_id])
+
+  useEffect(() => {
+    let active = true
+    setExtraction(null)
+    setExtractionError(null)
+    setExtractionLoading(true)
+    api
+      .formExtraction(row.form_id)
+      .then((result) => {
+        if (active) {
+          setExtraction(result)
+          setExtractionLoading(false)
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!active) {
+          return
+        }
+        if (!(cause instanceof ApiError && cause.status === 404)) {
+          setExtractionError(
+            cause instanceof ApiError ? cause.message : 'Could not load the extraction draft.',
+          )
+        }
+        setExtractionLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [row.form_id])
+
+  const runExtraction = async () => {
+    setExtracting(true)
+    setExtractionError(null)
+    try {
+      setExtraction(await api.extractForm(row.form_id))
+    } catch (cause) {
+      setExtractionError(
+        cause instanceof ApiError ? cause.message : 'Could not extract the form.',
+      )
+    } finally {
+      setExtracting(false)
+    }
+  }
 
   const remove = async () => {
     if (!window.confirm('Close this uploaded form? The image is kept for audit.')) {
@@ -117,12 +166,48 @@ function FormPreview({ row, canDelete, onClose, onDeleted }: FormPreviewProps) {
         </Notice>
       )}
 
-      <div className="form-preview">
-        {url ? (
-          <img src={url} alt={`Scanned form ${row.original_filename}`} />
-        ) : (
-          <span className="muted">{error ? 'The scan could not be shown.' : 'Loading the scan…'}</span>
-        )}
+      <div className="form-preview-layout">
+        <div className="form-preview">
+          {url ? (
+            <img src={url} alt={`Scanned form ${row.original_filename}`} />
+          ) : (
+            <span className="muted">
+              {error ? 'The scan could not be shown.' : 'Loading the scan…'}
+            </span>
+          )}
+        </div>
+
+        <section className="extraction-card" aria-label="Extracted draft">
+          <div className="extraction-head">
+            <div>
+              <h3>Extracted draft</h3>
+              <span className="panel-note">Machine-read values · read-only</span>
+            </div>
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={runExtraction}
+              disabled={extracting || extractionLoading}
+            >
+              {extracting ? 'Extracting…' : extraction ? 'Re-run extraction' : 'Extract fields'}
+            </button>
+          </div>
+          {extractionError && (
+            <Notice tone="error" onDismiss={() => setExtractionError(null)}>
+              {extractionError}
+            </Notice>
+          )}
+          {extractionLoading ? (
+            <p className="extraction-empty">Loading extraction…</p>
+          ) : extraction ? (
+            <ExtractionDraft extraction={extraction} />
+          ) : (
+            !extractionError && (
+              <p className="extraction-empty">
+                No extraction yet for this upload. Extract fields to create the first draft.
+              </p>
+            )
+          )}
+        </section>
       </div>
 
       <div className="detail-headline">
@@ -212,11 +297,21 @@ export function UploadsPage({ user }: UploadsPageProps) {
     setUploading(true)
     try {
       const row = await api.uploadForm(file)
-      setNotice(
-        row.duplicate
-          ? `${row.form_id} was already uploaded — showing the existing form.`
-          : `${row.form_id} uploaded. It is ready for extraction.`,
-      )
+      if (row.duplicate) {
+        setNotice(`${row.form_id} was already uploaded — showing the existing form.`)
+      } else {
+        try {
+          const extraction = await api.extractForm(row.form_id)
+          setNotice(
+            `${row.form_id} uploaded and extracted (attempt ${extraction.attempt}). Human verification is still required.`,
+          )
+        } catch (cause) {
+          const detail = cause instanceof ApiError ? cause.message : 'extraction failed.'
+          setError(
+            `${row.form_id} was uploaded, but extraction did not complete: ${detail} Open the form to retry.`,
+          )
+        }
+      }
       if (page === 1) {
         await load()
       } else {
@@ -273,7 +368,7 @@ export function UploadsPage({ user }: UploadsPageProps) {
       <section className="panel">
         <div className="panel-heading">
           <h2>Add a scanned form</h2>
-          <span className="panel-note">One page per upload · stored privately</span>
+          <span className="panel-note">One page per upload · extracted automatically</span>
         </div>
 
         <div
@@ -298,7 +393,7 @@ export function UploadsPage({ user }: UploadsPageProps) {
           <span className="dropzone-icon">
             <CloudUploadIcon size={26} />
           </span>
-          <strong>{uploading ? 'Uploading the scan…' : 'Drop a scanned form here'}</strong>
+          <strong>{uploading ? 'Uploading and extracting the scan…' : 'Drop a scanned form here'}</strong>
           <span>or click to choose a PNG, JPEG, TIFF or WebP image · up to 25 MB</span>
           <span className="dropzone-branch">
             {user.branch ? (

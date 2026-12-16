@@ -154,6 +154,52 @@ class FormRepository:
             upsert=True,
         )
 
+    async def start_stage(
+        self, form_id: str, stage: PipelineStage, *, message: str | None = None
+    ) -> None:
+        """Mark one §5 processing stage as running for this form."""
+        now = datetime.now(UTC)
+        await self._status.update_one(
+            {"form_id": form_id, "stage": stage.value},
+            {
+                "$set": {
+                    "state": StageState.RUNNING.value,
+                    "message": message,
+                    "started_at": now,
+                    "finished_at": None,
+                    "updated_at": now,
+                    "deleted_at": None,
+                },
+                "$setOnInsert": {"created_at": now},
+            },
+            upsert=True,
+        )
+
+    async def finish_stage(
+        self,
+        form_id: str,
+        stage: PipelineStage,
+        *,
+        state: StageState = StageState.DONE,
+        message: str | None = None,
+    ) -> None:
+        """Finish a stage as done or failed; the timestamp is kept for throughput reports."""
+        now = datetime.now(UTC)
+        await self._status.update_one(
+            {"form_id": form_id, "stage": stage.value},
+            {
+                "$set": {
+                    "state": state.value,
+                    "message": message,
+                    "finished_at": now,
+                    "updated_at": now,
+                    "deleted_at": None,
+                },
+                "$setOnInsert": {"started_at": now, "created_at": now},
+            },
+            upsert=True,
+        )
+
     async def list_rows(
         self,
         viewer: UserPublic,
