@@ -20,6 +20,16 @@ from pipeline.template import Box, FieldDef, FormTemplate, load_template
 
 ENGINE_VERSION = "openflow-ai-0.6.0"
 
+# Page-level warnings that mean the canonical warp cannot be trusted: machine
+# values are withheld (evidence is still recorded for diagnostics) under D46.
+_UNRELIABLE_PAGE_WARNINGS = frozenset(
+    {
+        "page_frame_not_detected",
+        "page_orientation_suspect",
+        "page_orientation_unverified",
+    }
+)
+
 FIELD_ORDER = (
     "full_name",
     "nrc_number",
@@ -137,6 +147,8 @@ def _read_digit_field(
     confidence = round(reading.confidence * alignment, 4)
     if reading.gap:
         warnings.append(f"digit_gap:{field.name}")
+    if reading.low_confidence:
+        warnings.append(f"digit_low_confidence:{field.name}")
     return reading, evidence, confidence
 
 
@@ -176,8 +188,8 @@ def _extract_digit_fields(
             canonical, field, classifier, alignment, warnings
         )
         evidence[group_name] = group_evidence
-        nrc_digits[json_name] = reading.digits if reading.has_ink else None
-        if reading.has_ink and reading.digits is not None:
+        if reading.has_ink and reading.digits is not None and not reading.gap:
+            nrc_digits[json_name] = reading.digits
             if len(reading.digits) < field.min_digits:
                 warnings.append(f"digit_count_below_minimum:{group_name}")
             if len(reading.digits) > field.max_digits:
@@ -219,7 +231,7 @@ def _extract_digit_fields(
         canonical, phone_field, classifier, alignment, warnings
     )
     evidence["phone_number"] = phone_evidence
-    if phone_reading.has_ink and phone_reading.digits is not None:
+    if phone_reading.has_ink and phone_reading.digits is not None and not phone_reading.gap:
         fields["phone_number"] = phone_reading.digits
         confidence["phone_number"] = phone_confidence
         if not (phone_field.min_digits <= len(phone_reading.digits) <= phone_field.max_digits):
@@ -231,7 +243,11 @@ def _extract_digit_fields(
         canonical, deposit_field, classifier, alignment, warnings
     )
     evidence["initial_deposit"] = deposit_evidence
-    if deposit_reading.has_ink and deposit_reading.digits is not None:
+    if (
+        deposit_reading.has_ink
+        and deposit_reading.digits is not None
+        and not deposit_reading.gap
+    ):
         fields["initial_deposit"] = int(deposit_reading.digits)
         confidence["initial_deposit"] = deposit_confidence
         if not (
@@ -261,10 +277,17 @@ def extract_form(
     preprocessed_at = time.perf_counter()
 
     warnings = list(page.warnings)
+    reliable_alignment = not any(
+        warning in _UNRELIABLE_PAGE_WARNINGS for warning in page.warnings
+    )
     alignment = page.alignment_confidence
     fields: dict[str, Any] = {name: None for name in FIELD_ORDER}
     confidence: dict[str, float | None] = {name: None for name in FIELD_ORDER}
     nrc_digits: dict[str, str | None] = {"township": None, "serial": None}
+    read_fields: dict[str, Any] = {name: None for name in FIELD_ORDER}
+    read_confidence: dict[str, float | None] = {name: None for name in FIELD_ORDER}
+    read_nrc: dict[str, str | None] = {"township": None, "serial": None}
+    read_warnings: list[str] = []
     evidence: dict[str, Any] = {}
 
     _extract_digit_fields(
@@ -272,10 +295,10 @@ def extract_form(
         resolved_template,
         resolved_classifier,
         alignment,
-        fields,
-        confidence,
-        nrc_digits,
-        warnings,
+        read_fields,
+        read_confidence,
+        read_nrc,
+        read_warnings,
         evidence,
     )
 
@@ -283,10 +306,18 @@ def extract_form(
     account_reading = read_checkbox_group(page.canonical, account_field)
     evidence["account_type"] = account_reading.as_dict()
     if account_reading.ambiguous:
-        warnings.append("account_type_ambiguous")
+        read_warnings.append("account_type_ambiguous")
     if account_reading.value is not None:
-        fields["account_type"] = account_reading.value
-        confidence["account_type"] = round(account_reading.confidence * alignment, 4)
+        read_fields["account_type"] = account_reading.value
+        read_confidence["account_type"] = round(account_reading.confidence * alignment, 4)
+
+    # When the page frame/orientation is unreliable no machine value is returned;
+    # evidence still records what was seen for diagnostics (backend drops evidence).
+    if reliable_alignment:
+        fields = read_fields
+        confidence = read_confidence
+        nrc_digits = read_nrc
+        warnings.extend(read_warnings)
 
     # Full name and address are never machine-read (D18); branch comes from the
     # uploader's profile (D13).

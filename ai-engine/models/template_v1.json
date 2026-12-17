@@ -11,6 +11,7 @@
     "width": 952,
     "height": 1366
   },
+  "reference_image": "template_v1_preview.png",
   "fields": {
     "full_name": {
       "kind": "manual",

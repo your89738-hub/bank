@@ -2,14 +2,22 @@ from __future__ import annotations
 
 import io
 import json
+from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 from pipeline.digits import DigitClassifier
 from pipeline.extract import ENGINE_VERSION, FIELD_ORDER, extract_form
 from pipeline.template import load_template
-from tools.synthetic_form import render_blank, render_scan
+from tools.synthetic_form import (
+    _load_font,
+    _paste_glyph,
+    render_blank,
+    render_form,
+    render_scan,
+)
 
 TEMPLATE = load_template()
 
@@ -188,3 +196,154 @@ def test_extract_custom_classifier_is_used() -> None:
     classifier = DigitClassifier()
     result = extract_form(render_scan(SAMPLE_VALUES, seed=13), classifier=classifier)
     assert result.fields["date_of_birth"] == "1990-04-12"
+
+
+def test_extract_previously_failing_seeds_have_no_misreads() -> None:
+    for seed in (34, 75, 233):
+        result = extract_form(render_scan(SAMPLE_VALUES, seed=seed))
+        _assert_sample_fields(result)
+
+
+def test_extract_handles_shadow_and_vignette() -> None:
+    raw = render_scan(SAMPLE_VALUES, seed=5)
+    gray = np.asarray(Image.open(io.BytesIO(raw)).convert("L"), dtype=np.float32)
+    shadow = np.clip(
+        gray * np.linspace(0.55, 1.0, gray.shape[1], dtype=np.float32)[None, :], 0, 255
+    ).astype(np.uint8)
+    vignette = np.clip(
+        gray
+        * (
+            0.45
+            + 0.55
+            * np.exp(
+                -((np.arange(gray.shape[0]) / gray.shape[0] - 0.5) ** 2) / 0.08
+            )
+        ).astype(np.float32)[:, None],
+        0,
+        255,
+    ).astype(np.uint8)
+    for image in (shadow, vignette):
+        result = extract_form(_encode(Image.fromarray(image, mode="L")))
+        _assert_sample_fields(result)
+        assert result.image["page"]["method"] == "quad"
+
+
+def test_extract_ignores_outer_scanner_frame() -> None:
+    scan = Image.open(io.BytesIO(render_scan(SAMPLE_VALUES, seed=5, margin=120))).convert("L")
+    width, height = scan.size
+    canvas = Image.new("L", (width + 160, height + 160), 245)
+    canvas.paste(scan, (80, 80))
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle([15, 15, canvas.size[0] - 16, canvas.size[1] - 16], outline=40, width=5)
+    result = extract_form(_encode(canvas))
+    _assert_sample_fields(result)
+    assert result.image["page"]["method"] == "quad"
+
+
+def test_extract_corrects_all_four_orientations() -> None:
+    upright = Image.open(io.BytesIO(render_scan(SAMPLE_VALUES, seed=21, margin=200))).convert("L")
+    expected_shifts = {0: 0, 90: 3, 180: 2, 270: 1}
+    for degrees, shift in expected_shifts.items():
+        source = (
+            upright
+            if degrees == 0
+            else upright.rotate(degrees, expand=True, fillcolor=246)
+        )
+        result = extract_form(_encode(source))
+        _assert_sample_fields(result)
+        assert result.image["page"]["orientation_shift"] == shift, degrees
+
+
+def test_extract_suppresses_values_with_internal_digit_gaps() -> None:
+    font = _load_font(["arial.ttf"], 44)
+
+    image = render_form({}, seed=31)
+    phone = TEMPLATE.field("phone_number")
+    for index, character in zip((0, 1, 2, 4, 5, 6, 7, 8, 9, 10), "0912345678", strict=True):
+        _paste_glyph(image, phone.cells[index], character, font, angle=0, ink=25, offset=(0, 0))
+    result = extract_form(_encode(image))
+    assert result.fields["phone_number"] is None
+    assert result.confidence["phone_number"] is None
+    assert "digit_gap:phone_number" in result.warnings
+    assert result.evidence["phone_number"]["gap"] is True
+
+    image = render_form({}, seed=31)
+    deposit = TEMPLATE.field("initial_deposit")
+    for index, character in zip((9, 8, 7, 5, 4, 3, 2, 1, 0), "987654321", strict=True):
+        _paste_glyph(image, deposit.cells[index], character, font, angle=0, ink=25, offset=(0, 0))
+    result = extract_form(_encode(image))
+    assert result.fields["initial_deposit"] is None
+    assert result.confidence["initial_deposit"] is None
+    assert "digit_gap:initial_deposit" in result.warnings
+
+    image = render_form({}, seed=32)
+    serial = TEMPLATE.field("nrc_serial")
+    for index, character in zip((0, 1, 3, 4, 5), "12345", strict=True):
+        _paste_glyph(image, serial.cells[index], character, font, angle=0, ink=25, offset=(0, 0))
+    result = extract_form(_encode(image))
+    assert result.nrc_digits["serial"] is None
+    assert "digit_gap:nrc_serial" in result.warnings
+
+
+class _LowConfidenceClassifier:
+    def predict_proba(self, normalized: np.ndarray) -> np.ndarray:
+        probabilities = np.full((1, 10), 0.01, dtype=np.float32)
+        probabilities[0, 1] = 0.6
+        probabilities[0, 7] = 0.3
+        probabilities /= probabilities.sum()
+        return probabilities
+
+
+def test_extract_warns_on_low_confidence_digit_reads() -> None:
+    result = extract_form(
+        render_scan(SAMPLE_VALUES, seed=6),
+        classifier=_LowConfidenceClassifier(),  # type: ignore[arg-type]
+    )
+    for field in (
+        "nrc_township",
+        "nrc_serial",
+        "date_of_birth",
+        "phone_number",
+        "initial_deposit",
+    ):
+        assert f"digit_low_confidence:{field}" in result.warnings
+    assert result.confidence["phone_number"] is not None
+    assert result.confidence["phone_number"] < 0.75
+
+
+def test_extract_withholds_values_when_orientation_is_suspect(tmp_path: Path) -> None:
+    reference = tmp_path / "noise.png"
+    rng = np.random.default_rng(9)
+    Image.fromarray(
+        rng.integers(0, 255, size=(TEMPLATE.height, TEMPLATE.width), dtype=np.uint8),
+        mode="L",
+    ).save(reference)
+    template = replace(TEMPLATE, reference_image=reference)
+    result = extract_form(render_scan(SAMPLE_VALUES, seed=5), template=template)
+    assert result.warnings == ["page_orientation_suspect"]
+    for field in ("date_of_birth", "phone_number", "account_type", "initial_deposit"):
+        assert result.fields[field] is None
+        assert result.confidence[field] is None
+    assert result.nrc_digits == {"township": None, "serial": None}
+
+
+def test_extract_withholds_values_without_reference_image() -> None:
+    template = replace(TEMPLATE, reference_image=None)
+    result = extract_form(render_scan(SAMPLE_VALUES, seed=5), template=template)
+    assert result.warnings == ["page_orientation_unverified"]
+    for field in ("date_of_birth", "phone_number", "account_type", "initial_deposit"):
+        assert result.fields[field] is None
+        assert result.confidence[field] is None
+    assert result.nrc_digits == {"township": None, "serial": None}
+
+
+def test_extract_withholds_values_when_page_frame_is_missing() -> None:
+    rng = np.random.default_rng(4)
+    noise = rng.integers(240, 256, size=(600, 500), dtype=np.uint8)
+    noise[280:320, 230:270] = 20
+    result = extract_form(_encode(Image.fromarray(noise, mode="L")))
+    assert result.warnings == ["page_frame_not_detected"]
+    for field in ("date_of_birth", "phone_number", "account_type", "initial_deposit"):
+        assert result.fields[field] is None
+        assert result.confidence[field] is None
+    assert result.nrc_digits == {"township": None, "serial": None}

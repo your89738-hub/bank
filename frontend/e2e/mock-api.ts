@@ -91,12 +91,23 @@ export type MockState = {
   verificationBodies: VerificationBody[]
   reportQueries: Array<{ kind: string; params: Record<string, string> }>
   exports: string[]
+  extractionOverrides?: MockExtractionOverrides
+}
+
+export type MockExtractionOverrides = {
+  fields?: Partial<Extraction['fields']>
+  confidence?: Partial<Extraction['confidence']>
+  nrc_digits?: Partial<Extraction['nrc_digits']>
+  warnings?: string[]
+  validation?: Extraction['validation']
 }
 
 export type MockOptions = {
   user?: User
   forms?: FormRow[]
   customers?: Customer[]
+  /** Overrides merged into every extraction the fake engine creates. */
+  extraction?: MockExtractionOverrides
 }
 
 function makeFormRow(
@@ -118,11 +129,15 @@ function makeFormRow(
   }
 }
 
-function makeExtraction(formId: string, attempt = 1): Extraction {
+function makeExtraction(
+  formId: string,
+  attempt = 1,
+  overrides: MockExtractionOverrides = {},
+): Extraction {
   return {
     id: '507f1f77bcf86cd799439031',
     form_id: formId,
-    fields: { ...EXTRACTION_FIELDS },
+    fields: { ...EXTRACTION_FIELDS, ...(overrides.fields ?? {}) },
     confidence: {
       full_name: 0.94,
       nrc_number: 0.92,
@@ -132,10 +147,11 @@ function makeExtraction(formId: string, attempt = 1): Extraction {
       branch: null,
       account_type: 0.96,
       initial_deposit: 0.93,
+      ...(overrides.confidence ?? {}),
     },
-    nrc_digits: { township: '12', serial: '123456' },
-    warnings: [],
-    validation: { passed: true, issues: [], missing_fields: [] },
+    nrc_digits: { township: '12', serial: '123456', ...(overrides.nrc_digits ?? {}) },
+    warnings: [...(overrides.warnings ?? [])],
+    validation: overrides.validation ?? { passed: true, issues: [], missing_fields: [] },
     template_version: 'v1-provisional',
     engine_version: 'openflow-ai-0.6.0',
     attempt,
@@ -375,7 +391,11 @@ async function handle(route: Route, state: MockState): Promise<void> {
 
     if (action === 'extract' && method === 'POST') {
       const previous = state.extractions.get(formId)
-      const extraction = makeExtraction(formId, (previous?.attempt ?? 0) + 1)
+      const extraction = makeExtraction(
+        formId,
+        (previous?.attempt ?? 0) + 1,
+        state.extractionOverrides,
+      )
       state.extractions.set(formId, extraction)
       await json(route, extraction, 201)
       return
@@ -502,6 +522,7 @@ export async function installMockApi(
     verificationBodies: [],
     reportQueries: [],
     exports: [],
+    extractionOverrides: options.extraction,
   }
 
   await page.route('**/api/**', async (route) => {

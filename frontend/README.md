@@ -12,7 +12,9 @@ the React implementation is built from scratch (D3).
 The admin dashboard is Phase 4. The user dashboard is its permission-reduced variant
 (D11). Phase 8 adds the step-8 verification screen inside the Uploads preview: the scan
 beside an editable eight-field form with confidence, issues, read-only branch and
-approve/reject actions (D16, D41).
+approve/reject actions (D16, D41). Fields read below 0.75 confidence (or flagged
+`low_confidence_read`) get an amber badge and row highlight so the operator checks them
+against the scan (D46).
 
 ## Run
 
@@ -47,8 +49,9 @@ The production build in `Dockerfile` is served by Nginx with the gateway config 
 
 Playwright drives the real app against an in-browser fake of `/api/**` (`e2e/mock-api.ts`),
 so this gate needs no backend, database or Docker. It covers sign-in/session handling,
-administrator and general-user navigation, upload → extraction → approve/reject, and
-reports tabs, period validation and Excel/PDF downloads.
+administrator and general-user navigation, upload → extraction → approve/reject,
+low-confidence field highlighting, and reports tabs, period validation and Excel/PDF
+downloads.
 
 ```powershell
 npx playwright install chromium   # once per machine

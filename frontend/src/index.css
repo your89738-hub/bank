@@ -3792,3 +3792,30 @@ a {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Low-confidence extraction (D46) */
+
+.confidence-badge.low {
+  color: #8a4b00;
+  background: #fff1d6;
+  box-shadow: inset 0 0 0 1px #f0c274;
+}
+
+.extraction-field.low-confidence {
+  background: #fffaf0;
+}
+
+.extraction-field.low-confidence .extraction-field-label {
+  color: #8a4b00;
+}
+
+.verify-field.low-confidence label {
+  color: #8a4b00;
+}
+
+.verify-field.low-confidence input,
+.verify-field.low-confidence select,
+.verify-field.low-confidence textarea {
+  border-color: #e5b15c;
+  background: #fffdf7;
+}

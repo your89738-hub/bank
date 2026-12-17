@@ -10,7 +10,13 @@ import type {
   VerificationFields,
   VerificationResult,
 } from '../types'
-import { confidenceText, FIELD_LABELS, FIELD_ORDER } from './ExtractionDraft'
+import {
+  confidenceText,
+  confidenceTitle,
+  FIELD_LABELS,
+  FIELD_ORDER,
+  isLowConfidence,
+} from './ExtractionDraft'
 import { Notice } from './ui'
 
 type VerificationFormProps = {
@@ -50,8 +56,9 @@ function fieldConfidence(field: keyof ExtractedFieldValues, extraction: Extracti
   if (!text) {
     return null
   }
+  const low = isLowConfidence(extraction, field)
   return (
-    <span className="confidence-badge" title="Recognition confidence">
+    <span className={`confidence-badge${low ? ' low' : ''}`} title={confidenceTitle(low)}>
       {text}
     </span>
   )
@@ -179,6 +186,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
         {FIELD_ORDER.map((field) => {
           const label = FIELD_LABELS[field]
           const inputId = `verify-${row.form_id}-${field}`
+          const low = isLowConfidence(extraction, field)
           if (field === 'branch') {
             return (
               <div className="verify-field" key={field}>
@@ -300,14 +308,19 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
               : null
 
           return (
-            <div className="verify-field" key={field}>
+            <div
+              className={`verify-field${low ? ' low-confidence' : ''}`}
+              key={field}
+            >
               <label htmlFor={inputId}>
                 {label}
                 {fieldConfidence(field, extraction)}
               </label>
               {input}
               {extractedText && (
-                <small className="verify-hint">Machine read: {extractedText}</small>
+                <small className="verify-hint">
+                  Machine read{low ? ' (low confidence)' : ''}: {extractedText}
+                </small>
               )}
             </div>
           )

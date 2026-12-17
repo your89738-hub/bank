@@ -8,9 +8,11 @@ bank's real printed form only means shipping a new template file and version str
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+
+from PIL import Image
 
 DEFAULT_TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "models" / "template_v1.json"
 
@@ -83,6 +85,7 @@ class FormTemplate:
     page_frame: Box
     fields: dict[str, FieldDef]
     source_path: Path | None = None
+    reference_image: Path | None = None
 
     def field(self, name: str) -> FieldDef:
         try:
@@ -184,6 +187,12 @@ def parse_template(data: dict[str, Any], *, source_path: Path | None = None) -> 
             )
         fields[name] = field
 
+    reference_raw = data.get("reference_image")
+    if reference_raw is not None and (
+        not isinstance(reference_raw, str) or not reference_raw.strip()
+    ):
+        raise TemplateError("reference_image must be a non-empty file name")
+
     return FormTemplate(
         template_id=template_id,
         version=version,
@@ -192,7 +201,31 @@ def parse_template(data: dict[str, Any], *, source_path: Path | None = None) -> 
         page_frame=page_frame,
         fields=fields,
         source_path=source_path,
+        reference_image=Path(reference_raw) if reference_raw is not None else None,
     )
+
+
+def _resolve_reference_image(template: FormTemplate, source: Path) -> Path:
+    if template.reference_image is None:
+        raise TemplateError("template must define reference_image for orientation checks")
+    reference = template.reference_image
+    if not reference.is_absolute():
+        reference = source.parent / reference
+    reference = reference.resolve()
+    if not reference.is_file():
+        raise TemplateError(f"template reference_image not found: {reference}")
+    try:
+        with Image.open(reference) as image:
+            image.load()
+            size = image.size
+    except (OSError, ValueError) as exc:
+        raise TemplateError(f"template reference_image cannot be decoded: {exc}") from exc
+    if size != (template.width, template.height):
+        raise TemplateError(
+            "template reference_image must match canonical_size "
+            f"({template.width}x{template.height}), got {size[0]}x{size[1]}"
+        )
+    return reference
 
 
 def load_template(path: str | Path | None = None) -> FormTemplate:
@@ -205,4 +238,5 @@ def load_template(path: str | Path | None = None) -> FormTemplate:
         raise TemplateError(f"cannot read template {source}: {exc}") from exc
     if not isinstance(data, dict):
         raise TemplateError("template root must be a JSON object")
-    return parse_template(data, source_path=source)
+    template = parse_template(data, source_path=source)
+    return replace(template, reference_image=_resolve_reference_image(template, source))

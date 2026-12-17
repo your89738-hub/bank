@@ -306,7 +306,7 @@ def test_invalid_machine_reads_are_stored_with_validation_errors(
     assert ("phone_number", "invalid_phone_number", "error") in issues
     assert ("initial_deposit", "initial_deposit_out_of_range", "error") in issues
     assert ("phone_number", "digit_count_out_of_range", "warning") in issues
-    assert (None, "page_frame_not_detected", "warning") in issues
+    assert (None, "page_frame_not_detected", "error") in issues
     assert extractions.saved[0]["fields"].phone_number == "0977"
 
 

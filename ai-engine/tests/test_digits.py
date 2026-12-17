@@ -12,6 +12,7 @@ from pipeline.digits import (
     read_digit_cell,
     read_digit_field,
 )
+from pipeline.segmentation import extract_ink_mask
 from pipeline.template import Box, load_template
 from tools.synthetic_form import (
     _load_font,
@@ -102,6 +103,30 @@ def test_grid_border_is_ignored_and_digit_kept(classifier: DigitClassifier) -> N
     assert reading.empty is False
     assert reading.digit == 5
     assert reading.confidence > 0.5
+
+
+def test_border_sliver_is_ignored_and_digit_kept(classifier: DigitClassifier) -> None:
+    cell = _cell_image("0").copy()
+    # A 1px-wide printed border fragment attached to the ROI edge used to merge
+    # into the digit bbox and cause a misread (D46).
+    cell[38:68, 0] = 30
+    reading = read_digit_cell(cell, classifier)
+    assert reading.empty is False
+    assert reading.digit == 0, reading
+    assert reading.confidence > 0.8, reading
+    assert reading.bbox is not None and reading.bbox[0] > 0
+
+
+def test_large_hollow_zero_is_not_discarded_as_frame() -> None:
+    cell = np.full((68, 50), 252, dtype=np.uint8)
+    image = Image.fromarray(cell, mode="L")
+    draw = ImageDraw.Draw(image)
+    draw.ellipse([4, 4, 45, 63], outline=25, width=4)
+    ink = extract_ink_mask(np.asarray(image, dtype=np.uint8))
+    assert ink.bbox is not None
+    x0, y0, x1, y1 = ink.bbox
+    assert (x1 - x0) >= 0.75 * 50
+    assert (y1 - y0) >= 0.75 * 68
 
 
 def test_digit_field_blank_and_partial_gap(classifier: DigitClassifier) -> None:

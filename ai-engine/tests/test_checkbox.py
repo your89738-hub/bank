@@ -32,6 +32,36 @@ def test_rendered_checkbox_marks_are_recognised() -> None:
             assert marked == [value]
 
 
+def test_inset_printed_checkbox_outline_is_ignored() -> None:
+    for inset in (2, 3, 4):
+        image = render_blank()
+        draw = ImageDraw.Draw(image)
+        for _, box in ACCOUNT_FIELD.options:
+            draw.rectangle(
+                [box.x + inset, box.y + inset, box.x2 - 1 - inset, box.y2 - 1 - inset],
+                outline=60,
+                width=2,
+            )
+        blank_reading = read_checkbox_group(np.asarray(image, dtype=np.uint8), ACCOUNT_FIELD)
+        assert blank_reading.value is None, (inset, blank_reading)
+        assert blank_reading.ambiguous is False
+        assert all(not option.marked for option in blank_reading.options)
+
+        box = dict(ACCOUNT_FIELD.options)["Savings"]
+        draw.line(
+            [
+                (box.x + inset + 8, box.y + inset + 22),
+                (box.x + inset + 17, box.y + inset + 31),
+                (box.x + inset + 34, box.y + inset + 9),
+            ],
+            fill=25,
+            width=4,
+        )
+        marked_reading = read_checkbox_group(np.asarray(image, dtype=np.uint8), ACCOUNT_FIELD)
+        assert marked_reading.value == "Savings", (inset, marked_reading)
+        assert marked_reading.ambiguous is False
+
+
 def test_both_boxes_marked_is_ambiguous() -> None:
     image = render_blank()
     draw = ImageDraw.Draw(image)

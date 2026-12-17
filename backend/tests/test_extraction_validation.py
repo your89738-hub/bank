@@ -340,7 +340,7 @@ def test_validate_maps_engine_warnings_to_stable_issues() -> None:
     ).validation
 
     issues = issue_keys(report)
-    assert (None, "page_frame_not_detected", IssueSeverity.WARNING) in issues
+    assert (None, "page_frame_not_detected", IssueSeverity.ERROR) in issues
     assert ("phone_number", "digit_gap", IssueSeverity.WARNING) in issues
     assert (
         "nrc_number",
@@ -348,6 +348,85 @@ def test_validate_maps_engine_warnings_to_stable_issues() -> None:
         IssueSeverity.WARNING,
     ) in issues
     assert (None, "engine_warning", IssueSeverity.WARNING) in issues
+
+
+def test_validate_treats_unreliable_page_orientation_as_an_error() -> None:
+    for warning in ("page_orientation_suspect", "page_orientation_unverified"):
+        report = validate_extraction(
+            parse_engine_result(make_engine_result(warnings=[warning])),
+            uploader_branch=Branch.MEIKTILA,
+            today=TODAY,
+        ).validation
+
+        assert (None, warning, IssueSeverity.ERROR) in issue_keys(report)
+        assert report.passed is False
+
+
+def test_validate_maps_low_confidence_digit_warnings_to_stable_issues() -> None:
+    payload = make_engine_result(
+        warnings=[
+            "digit_low_confidence:nrc_township",
+            "digit_low_confidence:nrc_serial",
+            "digit_low_confidence:phone_number",
+        ]
+    )
+    report = validate_extraction(
+        parse_engine_result(payload),
+        uploader_branch=Branch.MEIKTILA,
+        today=TODAY,
+    ).validation
+
+    issues = issue_keys(report)
+    assert ("nrc_number", "low_confidence_read", IssueSeverity.WARNING) in issues
+    assert ("phone_number", "low_confidence_read", IssueSeverity.WARNING) in issues
+    low_nrc = [
+        issue
+        for issue in report.issues
+        if issue.field == "nrc_number" and issue.code == "low_confidence_read"
+    ]
+    assert len(low_nrc) == 1
+
+
+def test_validate_flags_low_field_confidence_even_without_engine_warning() -> None:
+    payload = make_engine_result(
+        confidence={
+            "date_of_birth": 0.75,
+            "phone_number": 0.74,
+            "account_type": 0.5,
+            "initial_deposit": 0.9,
+            "nrc_number": 0.6,
+        }
+    )
+    report = validate_extraction(
+        parse_engine_result(payload),
+        uploader_branch=Branch.MEIKTILA,
+        today=TODAY,
+    ).validation
+
+    issues = issue_keys(report)
+    assert ("phone_number", "low_confidence_read", IssueSeverity.WARNING) in issues
+    assert ("account_type", "low_confidence_read", IssueSeverity.WARNING) in issues
+    assert ("nrc_number", "low_confidence_read", IssueSeverity.WARNING) in issues
+    assert ("date_of_birth", "low_confidence_read", IssueSeverity.WARNING) not in issues
+    assert ("initial_deposit", "low_confidence_read", IssueSeverity.WARNING) not in issues
+    assert report.passed is False
+
+
+def test_validate_ignores_confidence_for_absent_or_empty_nrc_digits() -> None:
+    no_phone = make_engine_result(
+        fields={"phone_number": None},
+        confidence={"phone_number": 0.4, "nrc_number": 0.4},
+        nrc_digits={"township": None, "serial": None},
+    )
+    report = validate_extraction(
+        parse_engine_result(no_phone),
+        uploader_branch=Branch.MEIKTILA,
+        today=TODAY,
+    ).validation
+    issues = issue_keys(report)
+    assert ("phone_number", "low_confidence_read", IssueSeverity.WARNING) not in issues
+    assert ("nrc_number", "low_confidence_read", IssueSeverity.WARNING) not in issues
+    assert ("nrc_number", "nrc_digits_missing", IssueSeverity.WARNING) in issues
 
 
 def test_validate_does_not_duplicate_an_engine_failure_warning() -> None:

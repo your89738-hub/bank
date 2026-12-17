@@ -19,23 +19,54 @@ result and stores an encrypted draft, and drops `evidence` before persistence/au
 ```
 image bytes/path
   -> preprocess.py   decode PNG/JPEG/TIFF/WebP, EXIF orientation, locate page frame
-                     (OpenCV contours), perspective-warp to the canonical template page
-  -> digits.py       illumination flattening, Otsu ink mask, grid-line/noise filtering,
-                     MNIST-style normalisation, local NumPy MLP digit classification
+                     (illumination-normalized Otsu + Canny contours, aspect-ranked),
+                     match orientation against the template reference image,
+                     perspective-warp to the canonical template page
+  -> digits.py       illumination flattening, Otsu ink mask, grid-line/sliver/frame
+                     filtering, MNIST-style normalisation, local NumPy MLP digit
+                     classification with per-cell top-2 margin
   -> checkbox.py     ink-density reading of the account_type checkbox group
-  -> extract.py      assemble the eight D10 fields + confidence + evidence + warnings
+  -> extract.py      assemble the eight D10 fields + confidence + evidence + warnings,
+                     applying gap and unreliable-page fail-safes
 ```
 
 | Module | Purpose |
 |--------|---------|
-| `pipeline/template.py` | loads and validates `models/template_v1.json` |
-| `pipeline/preprocess.py` | image decode and page-frame alignment; fallback warns `page_frame_not_detected` |
-| `pipeline/segmentation.py` | shared ink mask and border/speck filtering |
-| `pipeline/digits.py` | digit cell reading, MNIST-style canvas, `DigitClassifier` |
+| `pipeline/template.py` | loads and validates `models/template_v1.json` and its required `reference_image` |
+| `pipeline/preprocess.py` | image decode; shadow-tolerant page-frame detection; reference-image orientation matching; fallback warning `page_frame_not_detected` |
+| `pipeline/segmentation.py` | shared ink mask, border-line/sliver and hollow-frame filtering |
+| `pipeline/digits.py` | digit cell reading with confidence margin, MNIST-style canvas, `DigitClassifier` |
 | `pipeline/checkbox.py` | checkbox group reading, ambiguous-mark detection |
 | `pipeline/extract.py` | `extract_form(...) -> ExtractionResult` (the public entry point) |
 | `pipeline/evaluate.py` | D28 evaluation harness over a JSONL manifest |
 | `pipeline/__main__.py` | CLI: `python -m pipeline <image>` |
+
+### D46 precision and fail-safes
+
+- **Page detection** flattens illumination before thresholding, keeps nested contours
+  (`RETR_LIST`) so the inner printed frame is not hidden by an outer rectangle, and
+  ranks quads by `polygon_area * exp(-12 * aspect_error)` where the aspect error is
+  computed from side lengths and tolerates 90° rotation.
+- **Orientation** compares four cyclic corner-shift warps with the template's
+  `reference_image` (illumination-normalized 100×141 thumbnails). A best correlation
+  `< 0.55` or runner-up margin `< 0.15` warns `page_orientation_suspect`; an unusable
+  reference warns `page_orientation_unverified`. `image.page` exposes
+  `orientation_shift`, `orientation_correlation` and `orientation_margin` (`None` for
+  fallback alignment).
+- **Unreliable pages:** when `page_frame_not_detected`, `page_orientation_suspect` or
+  `page_orientation_unverified` is present, all machine values, NRC digit groups and
+  confidences are withheld (`None`); diagnostics stay in `evidence`, which the backend
+  drops.
+- **Digit gaps:** phone number, initial deposit and NRC digit groups are withheld when
+  any internal blank cell is found (`digit_gap:<field>`); a shorter number is never
+  returned as if complete.
+- **Low confidence:** any non-empty digit cell with confidence `< 0.80` or top-2
+  margin `< 0.20` adds `digit_low_confidence:<field>`; the backend maps it to a
+  `low_confidence_read` warning and also flags fields with confidence `< 0.75`.
+- **Frames and slivers:** border-touching thin components are discarded as printed
+  borders/slivers; a large hollow component is discarded as a frame only when all four
+  bbox corners contain component pixels, so a large handwritten `0` is preserved.
+
 
 ### Output contract
 
@@ -59,17 +90,21 @@ carries `template_version`, `engine_version`, `warnings`, `image` (page detectio
 and confidences, checkbox ink ratios) and `timings_ms`.
 
 Warnings are explicit rather than silent: `page_frame_not_detected`,
-`date_of_birth_invalid`, `date_of_birth_incomplete`, `digit_gap:<field>`,
-`digit_count_below_minimum:<field>`, `digit_count_out_of_range:<field>`,
+`page_orientation_suspect`, `page_orientation_unverified`, `date_of_birth_invalid`,
+`date_of_birth_incomplete`, `digit_gap:<field>`,
+`digit_count_below_minimum:<field>`, `digit_count_above_maximum:<field>`,
+`digit_count_out_of_range:<field>`, `digit_low_confidence:<field>`,
 `account_type_ambiguous`.
 
 ## Template
 
 `models/template_v1.json` is the **provisional** single form template
-(`v1-provisional`, canonical 1000×1414 px, A4 proportions), rendered for reference in
-`models/template_v1_preview.png`. No scan of the bank's actual printed form is in the
-repository yet, so its cell coordinates are provisional. Calibrating to the real form
-means shipping a new template JSON and version string; no engine code changes.
+(`v1-provisional`, canonical 1000×1414 px, A4 proportions). It must reference a
+canonical-size `reference_image` (`template_v1_preview.png`) for orientation matching;
+`load_template` fails fast if the reference is missing, undecodable or the wrong size.
+No scan of the bank's actual printed form is in the repository yet, so its cell
+coordinates are provisional. Calibrating to the real form means shipping a new template
+JSON/version string (with its reference image); no engine code changes.
 `account_type` is a two-box checkbox group; branch is not on the form.
 
 ## Digit model
@@ -77,8 +112,10 @@ means shipping a new template JSON and version string; no engine code changes.
 `models/digit_mlp_v1.npz` is a 784–96–10 ReLU MLP (285 KB) evaluated with NumPy at
 runtime. It was trained offline with `tools/train_digit_model.py` from MNIST (public
 benchmark) plus 4,000 synthetic system-font glyphs (no customer data, no bank corpus,
-no training in deployment). Saved metadata: MNIST test accuracy 0.9770, synthetic font
-pool accuracy 0.9998. `DigitClassifier` only reads the artifact.
+no training in deployment). Saved metadata: MNIST test accuracy 0.9770 and
+`font_pool_accuracy` 0.99975 — the latter is accuracy on the synthetic font pool used
+during training, not a held-out real-handwriting/generalisation measure.
+`DigitClassifier` only reads the artifact.
 
 ## Evaluation harness (D28)
 

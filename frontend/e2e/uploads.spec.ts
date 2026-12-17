@@ -89,6 +89,49 @@ test('rejects an upload after confirmation and creates no customer', async ({ pa
   expect(api.customers).toEqual([])
 })
 
+test('highlights low-confidence reads in the verification form', async ({ page }) => {
+  const lowIssue = {
+    code: 'low_confidence_read',
+    message: 'One or more digits were read with low confidence; verify against the scan.',
+    severity: 'warning' as const,
+  }
+  await installMockApi(page, {
+    user: CLERK,
+    extraction: {
+      confidence: { phone_number: 0.58, initial_deposit: 0.6 },
+      warnings: ['digit_low_confidence:phone_number', 'digit_low_confidence:initial_deposit'],
+      validation: {
+        passed: true,
+        missing_fields: [],
+        issues: [
+          { field: 'phone_number', ...lowIssue },
+          { field: 'initial_deposit', ...lowIssue },
+        ],
+      },
+    },
+  })
+  await seedSession(page)
+  await page.goto('/#/forms')
+
+  await page.locator('input[type="file"]').setInputFiles(SCAN)
+  await expect(page.getByText('uploaded and extracted (attempt 1)')).toBeVisible()
+  await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
+
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Verify the eight fields')).toBeVisible()
+  await expect(dialog.locator('.verify-field.low-confidence')).toHaveCount(2)
+
+  const phoneField = dialog.locator('.verify-field.low-confidence', { hasText: 'Phone number' })
+  const phoneBadge = phoneField.locator('.confidence-badge.low')
+  await expect(phoneBadge).toHaveText('58%')
+  await expect(phoneBadge).toHaveAttribute('title', /Low recognition confidence/)
+  const depositField = dialog.locator('.verify-field.low-confidence', {
+    hasText: 'Initial deposit',
+  })
+  await expect(depositField.locator('.confidence-badge.low')).toHaveText('60%')
+  await expect(dialog.locator('.extraction-issues')).toContainText('low confidence')
+})
+
 test('rejects a non-image file before calling the API', async ({ page }) => {
   const api = await installMockApi(page, { user: CLERK })
   await seedSession(page)

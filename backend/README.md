@@ -93,6 +93,11 @@ customer or trigger RPA — human verification is Phase 8. Sensitive draft field
 the field-bound cipher; engine evidence is never stored or audited, and the `extract`
 audit entry carries only non-PII detail. Error mapping: decode/input 422, engine
 unavailable 503, contract/persistence failure 500, unknown or out-of-scope form 404.
+D46 adds validation trust rules: `page_frame_not_detected`,
+`page_orientation_suspect` and `page_orientation_unverified` become form-level errors,
+`digit_low_confidence:<field>` maps to a `low_confidence_read` warning, and any present
+machine field (or NRC digit groups) with confidence below 0.75 also gets
+`low_confidence_read`; the UI highlights those fields for the operator.
 
 **Phase 8** — human verification and approval (D41):
 

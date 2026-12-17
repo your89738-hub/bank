@@ -15,6 +15,18 @@ from pipeline.template import FormTemplate
 MAX_IMAGE_PIXELS = 50_000_000
 MIN_IMAGE_SIDE = 100
 
+# Orientation matching compares a normalized thumbnail of each candidate warp with
+# the template's blank reference image (D46).
+ORIENTATION_THUMB_WIDTH = 100
+ORIENTATION_THUMB_HEIGHT = 141
+MIN_ORIENTATION_CORRELATION = 0.55
+MIN_ORIENTATION_MARGIN = 0.15
+
+# Candidate quads are ranked by polygon area penalised for aspect-ratio mismatch.
+# The strong penalty keeps an inner printed form frame ahead of a larger outer
+# scanner-bed rectangle when both are visible (D46).
+ASPECT_PENALTY = 12.0
+
 
 class ImageDecodeError(ValueError):
     """The supplied bytes/path are not a usable raster image."""
@@ -26,6 +38,9 @@ class PageDetection:
     confidence: float
     corners: tuple[tuple[float, float], ...] | None = None
     area_ratio: float = 0.0
+    orientation_shift: int | None = None
+    orientation_correlation: float | None = None
+    orientation_margin: float | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -34,6 +49,13 @@ class PageDetection:
             "area_ratio": round(self.area_ratio, 4),
             "corners": [[round(x, 2), round(y, 2)] for x, y in self.corners]
             if self.corners is not None
+            else None,
+            "orientation_shift": self.orientation_shift,
+            "orientation_correlation": round(self.orientation_correlation, 4)
+            if self.orientation_correlation is not None
+            else None,
+            "orientation_margin": round(self.orientation_margin, 4)
+            if self.orientation_margin is not None
             else None,
         }
 
@@ -116,17 +138,37 @@ def _polygon_area(points: np.ndarray) -> float:
     return float(abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2.0)
 
 
-def _quad_contours(binary: np.ndarray) -> list[np.ndarray]:
-    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    return contours
+def _side_aspect(ordered: np.ndarray) -> float | None:
+    """Aspect from average opposite side lengths (not the axis-aligned bbox)."""
+    width = (
+        float(np.linalg.norm(ordered[1] - ordered[0]))
+        + float(np.linalg.norm(ordered[2] - ordered[3]))
+    ) / 2.0
+    height = (
+        float(np.linalg.norm(ordered[3] - ordered[0]))
+        + float(np.linalg.norm(ordered[2] - ordered[1]))
+    ) / 2.0
+    if width <= 0 or height <= 0:
+        return None
+    return width / height
+
+
+def _aspect_error(aspect: float, frame_aspect: float) -> float:
+    """Distance to the template aspect, allowing 90-degree page rotation."""
+    direct = abs(float(np.log(aspect / frame_aspect)))
+    rotated = abs(float(np.log(aspect * frame_aspect)))
+    return min(direct, rotated)
 
 
 def _candidate_quads(
-    binary: np.ndarray, image_width: int, image_height: int
-) -> list[tuple[float, np.ndarray]]:
+    binary: np.ndarray, image_width: int, image_height: int, frame_aspect: float
+) -> list[tuple[float, float, np.ndarray]]:
     image_area = float(image_width * image_height)
-    found: list[tuple[float, np.ndarray]] = []
-    for contour in _quad_contours(binary):
+    found: list[tuple[float, float, np.ndarray]] = []
+    # RETR_LIST keeps nested contours so an inner printed form frame is not hidden
+    # by a larger outer rectangle (scanner bed, folder edge).
+    contours, _ = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    for contour in contours:
         area = float(cv2.contourArea(contour))
         if area < 0.20 * image_area:
             continue
@@ -137,7 +179,10 @@ def _candidate_quads(
             approx = cv2.approxPolyDP(contour, epsilon * perimeter, True)
             if len(approx) != 4 or not cv2.isContourConvex(approx):
                 continue
-            ordered = _order_corners(approx.reshape(4, 2))
+            try:
+                ordered = _order_corners(approx.reshape(4, 2))
+            except ValueError:
+                continue
             polygon_area = _polygon_area(ordered)
             if polygon_area < 0.20 * image_area:
                 continue
@@ -145,9 +190,11 @@ def _candidate_quads(
             x1, y1 = ordered.max(axis=0)
             if (x1 - x0) < 0.45 * image_width or (y1 - y0) < 0.45 * image_height:
                 continue
-            found.append((polygon_area, ordered))
+            aspect = _side_aspect(ordered)
+            if aspect is None:
+                continue
+            found.append((polygon_area, _aspect_error(aspect, frame_aspect), ordered))
             break
-    found.sort(key=lambda item: item[0], reverse=True)
     return found
 
 
@@ -164,33 +211,38 @@ def _detect_quad(gray: np.ndarray, template: FormTemplate) -> PageDetection | No
         work = gray
     work_h, work_w = work.shape
     work_area = float(work_h * work_w)
-    blurred = cv2.medianBlur(work, 5)
 
-    _, otsu = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
-    kernel = np.ones((5, 5), np.uint8)
-    closed = cv2.morphologyEx(otsu, cv2.MORPH_CLOSE, kernel, iterations=1)
-    candidates = _candidate_quads(closed, work_w, work_h)
+    # Flatten shadows/vignettes before thresholding so a gradient across the scan
+    # does not cut the page frame into fragments.
+    background_size = max(15, round(min(work_h, work_w) * 0.06) | 1)
+    background = cv2.morphologyEx(
+        work,
+        cv2.MORPH_CLOSE,
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (background_size, background_size)),
+    )
+    background = cv2.GaussianBlur(background, (0, 0), 5)
+    normalized = cv2.divide(work, np.maximum(background, 1), scale=255)
+    blurred = cv2.medianBlur(normalized, 5)
 
-    if not candidates:
-        edges = cv2.Canny(blurred, 50, 150)
-        edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=1)
-        candidates = _candidate_quads(edges, work_w, work_h)
-
-    if not candidates:
-        return None
-
-    area, ordered = candidates[0]
-    ordered = ordered / scale
-    area_ratio = area / work_area
     frame_aspect = template.page_frame.width / template.page_frame.height
-    xs = ordered[:, 0]
-    ys = ordered[:, 1]
-    bbox_w = float(np.ptp(xs))
-    bbox_h = float(np.ptp(ys))
-    if bbox_w <= 0 or bbox_h <= 0:
+    _, otsu = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    closed = cv2.morphologyEx(otsu, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8), iterations=1)
+    candidates = _candidate_quads(closed, work_w, work_h, frame_aspect)
+
+    edges = cv2.Canny(blurred, 40, 120)
+    edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=1)
+    edges = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8), iterations=1)
+    candidates.extend(_candidate_quads(edges, work_w, work_h, frame_aspect))
+
+    if not candidates:
         return None
-    aspect = bbox_w / bbox_h
-    aspect_error = abs(float(np.log(max(aspect, 1e-6) / frame_aspect)))
+
+    polygon_area, aspect_error, ordered = max(
+        candidates,
+        key=lambda item: item[0] * float(np.exp(-ASPECT_PENALTY * item[1])),
+    )
+    ordered = ordered / scale
+    area_ratio = polygon_area / work_area
     confidence = max(0.55, min(0.96, 0.94 - 0.35 * aspect_error))
     corners = tuple((float(x), float(y)) for x, y in ordered)
     return PageDetection(
@@ -214,6 +266,44 @@ def _ink_bbox(gray: np.ndarray) -> tuple[float, float, float, float] | None:
     return float(x), float(y), float(x + w), float(y + h)
 
 
+def _normalized_thumbnail(gray: np.ndarray) -> np.ndarray:
+    small = cv2.resize(
+        gray,
+        (ORIENTATION_THUMB_WIDTH, ORIENTATION_THUMB_HEIGHT),
+        interpolation=cv2.INTER_AREA,
+    ).astype(np.float32)
+    background = cv2.GaussianBlur(small, (0, 0), 8)
+    normalized = cv2.divide(small, np.maximum(background, 1), scale=255)
+    softened = cv2.GaussianBlur(normalized, (3, 3), 0)
+    centered = softened - float(softened.mean())
+    return centered / (float(np.linalg.norm(centered)) + 1e-9)
+
+
+def _load_reference_thumbnail(template: FormTemplate) -> np.ndarray | None:
+    path = template.reference_image
+    if path is None:
+        return None
+    try:
+        with Image.open(path) as image:
+            reference = np.asarray(image.convert("L"), dtype=np.uint8)
+    except OSError:
+        return None
+    if reference.shape != (template.height, template.width):
+        return None
+    return _normalized_thumbnail(reference)
+
+
+def _warp(gray: np.ndarray, matrix: np.ndarray, template: FormTemplate) -> np.ndarray:
+    return cv2.warpPerspective(
+        gray,
+        matrix,
+        (template.width, template.height),
+        flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=255,
+    )
+
+
 def preprocess_image(
     source: bytes | bytearray | str | Path,
     template: FormTemplate,
@@ -222,21 +312,64 @@ def preprocess_image(
     height, width = gray.shape
     detection = _detect_quad(gray, template)
     warnings: list[str] = []
+    frame = template.page_frame
+    dst = np.float32(
+        [
+            [frame.x, frame.y],
+            [frame.x2, frame.y],
+            [frame.x2, frame.y2],
+            [frame.x, frame.y2],
+        ]
+    )
 
     if detection is not None and detection.corners is not None:
         src = np.float32(detection.corners)
-        frame = template.page_frame
-        dst = np.float32(
-            [
-                [frame.x, frame.y],
-                [frame.x2, frame.y],
-                [frame.x2, frame.y2],
-                [frame.x, frame.y2],
-            ]
-        )
+        reference = _load_reference_thumbnail(template)
+        if reference is None:
+            matrix = cv2.getPerspectiveTransform(src, dst)
+            canonical = _warp(gray, matrix, template)
+            warnings.append("page_orientation_unverified")
+        else:
+            best_shift = 0
+            best_corr = -2.0
+            second_corr = -2.0
+            best_matrix = None
+            best_canonical = None
+            for shift in range(4):
+                shifted_src = np.roll(src, -shift, axis=0)
+                candidate_matrix = cv2.getPerspectiveTransform(shifted_src, dst)
+                candidate_canonical = _warp(gray, candidate_matrix, template)
+                corr = float(
+                    np.sum(_normalized_thumbnail(candidate_canonical) * reference)
+                )
+                if corr > best_corr:
+                    second_corr = best_corr
+                    best_corr = corr
+                    best_shift = shift
+                    best_matrix = candidate_matrix
+                    best_canonical = candidate_canonical
+                elif corr > second_corr:
+                    second_corr = corr
+            assert best_matrix is not None and best_canonical is not None
+            margin = best_corr - second_corr if second_corr > -1.5 else 0.0
+            detection = PageDetection(
+                method=detection.method,
+                confidence=detection.confidence,
+                corners=detection.corners,
+                area_ratio=detection.area_ratio,
+                orientation_shift=best_shift,
+                orientation_correlation=best_corr,
+                orientation_margin=margin,
+            )
+            matrix = best_matrix
+            canonical = best_canonical
+            if (
+                best_corr < MIN_ORIENTATION_CORRELATION
+                or margin < MIN_ORIENTATION_MARGIN
+            ):
+                warnings.append("page_orientation_suspect")
     else:
         bbox = _ink_bbox(gray)
-        frame = template.page_frame
         if bbox is not None:
             x0, y0, x1, y1 = bbox
             aspect = (x1 - x0) / (y1 - y0)
@@ -244,14 +377,6 @@ def preprocess_image(
             aspect_error = abs(float(np.log(aspect / frame_aspect)))
             if aspect_error < 0.30:
                 src = np.float32([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
-                dst = np.float32(
-                    [
-                        [frame.x, frame.y],
-                        [frame.x2, frame.y],
-                        [frame.x2, frame.y2],
-                        [frame.x, frame.y2],
-                    ]
-                )
                 detection = PageDetection(
                     method="ink_bbox",
                     confidence=0.40,
@@ -282,16 +407,9 @@ def preprocess_image(
             )
             detection = PageDetection(method="full_frame", confidence=0.25, area_ratio=1.0)
             warnings.append("page_frame_not_detected")
+        matrix = cv2.getPerspectiveTransform(src, dst)
+        canonical = _warp(gray, matrix, template)
 
-    matrix = cv2.getPerspectiveTransform(src, dst)
-    canonical = cv2.warpPerspective(
-        gray,
-        matrix,
-        (template.width, template.height),
-        flags=cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_CONSTANT,
-        borderValue=255,
-    )
     return PreprocessedPage(
         canonical=canonical,
         original_size=(width, height),

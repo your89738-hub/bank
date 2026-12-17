@@ -8,3 +8,4 @@ One-page records for decisions whose rationale is longer than a table row.
 | [`D43-reports.md`](D43-reports.md) | Reporting and exports (Phase 10) |
 | [`D44-security-deployment.md`](D44-security-deployment.md) | Security hardening and deployment topology (Phase 10) |
 | [`D45-security-hardening.md`](D45-security-hardening.md) | Pre-production security audit hardening (production readiness) |
+| [`D46-extraction-precision.md`](D46-extraction-precision.md) | Extraction precision and trust fail-safes (local engine, validation, UI) |

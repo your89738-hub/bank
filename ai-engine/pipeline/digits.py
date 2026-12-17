@@ -13,6 +13,10 @@ from pipeline.template import Box, FieldDef
 
 DEFAULT_MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "digit_mlp_v1.npz"
 
+# A digit cell below either bound is surfaced as a low-confidence warning (D46).
+LOW_CELL_CONFIDENCE = 0.80
+LOW_CELL_MARGIN = 0.20
+
 
 class ModelError(ValueError):
     """The digit model artifact is missing or malformed."""
@@ -25,12 +29,14 @@ class DigitCellReading:
     confidence: float
     ink_ratio: float
     bbox: tuple[int, int, int, int] | None = None
+    margin: float = 0.0
 
     def as_dict(self) -> dict[str, object]:
         return {
             "empty": self.empty,
             "digit": self.digit,
             "confidence": round(self.confidence, 4),
+            "margin": round(self.margin, 4),
             "ink_ratio": round(self.ink_ratio, 4),
             "bbox": list(self.bbox) if self.bbox is not None else None,
         }
@@ -43,6 +49,15 @@ class DigitFieldReading:
     confidence: float
     has_ink: bool
     gap: bool
+
+    @property
+    def low_confidence(self) -> bool:
+        return any(
+            not cell.empty
+            and cell.digit is not None
+            and (cell.confidence < LOW_CELL_CONFIDENCE or cell.margin < LOW_CELL_MARGIN)
+            for cell in self.cells
+        )
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -162,13 +177,18 @@ def read_digit_cell(roi: np.ndarray, classifier: DigitClassifier) -> DigitCellRe
             ink_ratio=ink.ink_ratio,
             bbox=ink.bbox,
         )
-    digit, confidence = classifier.predict(canvas)
+    probabilities = classifier.predict_proba(canvas)[0]
+    top = int(np.argmax(probabilities))
+    confidence = float(probabilities[top])
+    others = np.delete(probabilities, top)
+    second = float(np.max(others)) if others.size else 0.0
     return DigitCellReading(
         empty=False,
-        digit=digit,
+        digit=top,
         confidence=confidence,
         ink_ratio=ink.ink_ratio,
         bbox=ink.bbox,
+        margin=max(0.0, confidence - second),
     )
 
 

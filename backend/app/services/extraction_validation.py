@@ -42,6 +42,13 @@ _REQUIRED_TOP = {
 }
 _MANUAL_KEYS = ("full_name", "nrc_number", "address", "branch")
 _MACHINE_VALUE_KEYS = ("date_of_birth", "phone_number", "account_type", "initial_deposit")
+_LOW_CONFIDENCE_THRESHOLD = 0.75
+_LOW_CONFIDENCE_MESSAGE = (
+    "The value was read with low confidence; verify it against the scan."
+)
+_LOW_CONFIDENCE_DIGITS_MESSAGE = (
+    "One or more digits were read with low confidence; verify against the scan."
+)
 
 
 @dataclass(frozen=True)
@@ -188,8 +195,34 @@ def _warning_to_issue(warning: str) -> tuple[ValidationIssue, str | None]:
             ValidationIssue(
                 field=None,
                 code="page_frame_not_detected",
-                message="The printed page frame was not detected; fallback alignment was used.",
-                severity=IssueSeverity.WARNING,
+                message="The printed page frame was not detected; machine values were withheld.",
+                severity=IssueSeverity.ERROR,
+            ),
+            None,
+        )
+    if warning == "page_orientation_suspect":
+        return (
+            ValidationIssue(
+                field=None,
+                code="page_orientation_suspect",
+                message=(
+                    "The scan does not match the form template with enough certainty; "
+                    "machine values were withheld."
+                ),
+                severity=IssueSeverity.ERROR,
+            ),
+            None,
+        )
+    if warning == "page_orientation_unverified":
+        return (
+            ValidationIssue(
+                field=None,
+                code="page_orientation_unverified",
+                message=(
+                    "The scan orientation could not be verified against the form template; "
+                    "machine values were withheld."
+                ),
+                severity=IssueSeverity.ERROR,
             ),
             None,
         )
@@ -240,6 +273,11 @@ def _warning_to_issue(warning: str) -> tuple[ValidationIssue, str | None]:
             "digit_count_out_of_range:",
             "digit_count_out_of_range",
             "The number of read digits is outside this field's range.",
+        ),
+        (
+            "digit_low_confidence:",
+            "low_confidence_read",
+            _LOW_CONFIDENCE_DIGITS_MESSAGE,
         ),
     ):
         if warning.startswith(prefix):
@@ -297,6 +335,35 @@ def validate_extraction(
         add_issue(issue)
 
     payload = parsed.fields.model_dump()
+    confidence = parsed.confidence.model_dump()
+
+    # --- low-confidence fail-safe (D46) --------------------------------------------
+    def add_low_confidence(field_name: str) -> None:
+        add_issue(
+            ValidationIssue(
+                field=field_name,
+                code="low_confidence_read",
+                message=_LOW_CONFIDENCE_MESSAGE,
+                severity=IssueSeverity.WARNING,
+            )
+        )
+
+    for key in _MACHINE_VALUE_KEYS:
+        score = confidence.get(key)
+        if (
+            payload.get(key) is not None
+            and score is not None
+            and score < _LOW_CONFIDENCE_THRESHOLD
+        ):
+            add_low_confidence(key)
+    nrc_conf = confidence.get("nrc_number")
+    if (
+        (parsed.nrc_digits.township is not None or parsed.nrc_digits.serial is not None)
+        and nrc_conf is not None
+        and nrc_conf < _LOW_CONFIDENCE_THRESHOLD
+    ):
+        add_low_confidence("nrc_number")
+
     if parsed.fields.branch is not None and parsed.fields.branch != uploader_branch:
         add_issue(
             ValidationIssue(

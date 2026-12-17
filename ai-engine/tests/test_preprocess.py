@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import io
+from dataclasses import replace
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from pipeline.preprocess import (
     ImageDecodeError,
@@ -99,3 +100,75 @@ def test_preprocess_handles_rotated_and_noisy_scan() -> None:
     page = preprocess_image(data, TEMPLATE)
     assert page.detection.method == "quad"
     assert page.warnings == []
+
+
+def test_preprocess_normalizes_shadow_and_vignette() -> None:
+    raw = render_scan(seed=5)
+    gray = np.asarray(Image.open(io.BytesIO(raw)).convert("L"), dtype=np.float32)
+    shadow = np.clip(
+        gray * np.linspace(0.55, 1.0, gray.shape[1], dtype=np.float32)[None, :], 0, 255
+    ).astype(np.uint8)
+    vignette = np.clip(
+        gray
+        * (
+            0.45
+            + 0.55
+            * np.exp(
+                -((np.arange(gray.shape[0]) / gray.shape[0] - 0.5) ** 2) / 0.08
+            )
+        ).astype(np.float32)[:, None],
+        0,
+        255,
+    ).astype(np.uint8)
+    for image in (shadow, vignette):
+        page = preprocess_image(_encode(Image.fromarray(image, mode="L")), TEMPLATE)
+        assert page.detection.method == "quad"
+        assert page.warnings == []
+        assert page.detection.orientation_correlation is not None
+        assert page.detection.orientation_correlation > 0.7
+
+
+def test_preprocess_prefers_inner_printed_frame_over_outer_rectangle() -> None:
+    scan = Image.open(io.BytesIO(render_scan(seed=5, margin=120))).convert("L")
+    width, height = scan.size
+    canvas = Image.new("L", (width + 160, height + 160), 245)
+    canvas.paste(scan, (80, 80))
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle([15, 15, canvas.size[0] - 16, canvas.size[1] - 16], outline=40, width=5)
+    page = preprocess_image(_encode(canvas), TEMPLATE)
+    assert page.detection.method == "quad"
+    assert page.warnings == []
+    # The chosen frame is the inner form frame, not the large outer rectangle:
+    # corners must lie well inside the canvas, not at the outer bed edges.
+    assert page.detection.corners is not None
+    xs = [corner[0] for corner in page.detection.corners]
+    ys = [corner[1] for corner in page.detection.corners]
+    assert min(xs) > 80 and min(ys) > 80
+
+
+def test_preprocess_selects_orientation_from_template_reference() -> None:
+    upright = Image.open(io.BytesIO(render_scan(seed=21, margin=200))).convert("L")
+    expected_shifts = {0: 0, 90: 3, 180: 2, 270: 1}
+    for degrees, shift in expected_shifts.items():
+        image = (
+            upright
+            if degrees == 0
+            else upright.rotate(degrees, expand=True, fillcolor=246)
+        )
+        page = preprocess_image(_encode(image), TEMPLATE)
+        detection = page.detection.as_dict()
+        assert detection["method"] == "quad"
+        assert detection["orientation_shift"] == shift, degrees
+        assert detection["orientation_correlation"] is not None
+        assert detection["orientation_correlation"] > 0.7
+        assert detection["orientation_margin"] is not None
+        assert detection["orientation_margin"] > 0.3
+        assert page.warnings == []
+
+
+def test_preprocess_warns_when_reference_image_is_unavailable() -> None:
+    template = replace(TEMPLATE, reference_image=None)
+    page = preprocess_image(render_scan(seed=5), template)
+    assert page.detection.method == "quad"
+    assert page.detection.orientation_shift is None
+    assert page.warnings == ["page_orientation_unverified"]

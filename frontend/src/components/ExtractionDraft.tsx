@@ -51,6 +51,31 @@ export function confidenceText(value: number | null | undefined): string | null 
   return value === null || value === undefined ? null : `${Math.round(value * 100)}%`
 }
 
+/** Values read below this confidence are highlighted for human checking (D46). */
+export const LOW_CONFIDENCE_THRESHOLD = 0.75
+
+export function isLowConfidence(
+  extraction: Extraction | null | undefined,
+  field: keyof ExtractedFieldValues,
+): boolean {
+  if (!extraction) {
+    return false
+  }
+  const value = extraction.confidence[field]
+  if (value !== null && value !== undefined && value < LOW_CONFIDENCE_THRESHOLD) {
+    return true
+  }
+  return extraction.validation.issues.some(
+    (issue) => issue.field === field && issue.code === 'low_confidence_read',
+  )
+}
+
+export function confidenceTitle(low: boolean): string {
+  return low
+    ? 'Low recognition confidence — verify against the scan'
+    : 'Recognition confidence'
+}
+
 export function ExtractionDraft({ extraction }: { extraction: Extraction }) {
   const errors = extraction.validation.issues.filter((issue) => issue.severity === 'error').length
   const warnings = extraction.validation.issues.length - errors
@@ -77,12 +102,17 @@ export function ExtractionDraft({ extraction }: { extraction: Extraction }) {
         {FIELD_ORDER.map((field) => {
           const text = fieldText(extraction, field)
           const confidence = confidenceText(extraction.confidence[field])
+          const low = isLowConfidence(extraction, field)
+          const badgeClass = `confidence-badge${low ? ' low' : ''}`
           const nrcDigits =
             field === 'nrc_number' && text === null && hasNrcDigits
               ? `Digits read: ${extraction.nrc_digits.township ?? '—'} / ${extraction.nrc_digits.serial ?? '—'}`
               : null
           return (
-            <div className="extraction-field" key={field}>
+            <div
+              className={`extraction-field${low ? ' low-confidence' : ''}`}
+              key={field}
+            >
               <span className="extraction-field-label">{FIELD_LABELS[field]}</span>
               <div className="extraction-field-value">
                 {text !== null ? (
@@ -91,13 +121,13 @@ export function ExtractionDraft({ extraction }: { extraction: Extraction }) {
                   <span className="extraction-missing">{missingHint(field)}</span>
                 )}
                 {text !== null && confidence && (
-                  <span className="confidence-badge" title="Recognition confidence">
+                  <span className={badgeClass} title={confidenceTitle(low)}>
                     {confidence}
                   </span>
                 )}
                 {nrcDigits && <span className="extraction-hint">{nrcDigits}</span>}
                 {nrcDigits && confidence && (
-                  <span className="confidence-badge" title="Digit recognition confidence">
+                  <span className={badgeClass} title={confidenceTitle(low)}>
                     {confidence}
                   </span>
                 )}

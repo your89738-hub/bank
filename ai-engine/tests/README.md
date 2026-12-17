@@ -14,14 +14,21 @@ reports raw per-field accuracy rather than pass/fail.
 `pytest` from `ai-engine/` runs unit and integration tests against the provisional
 template and synthetic forms rendered by `tools/synthetic_form.py`:
 
-- `test_template.py` — template loading and validation
+- `test_template.py` — template loading and validation, required `reference_image`
+  (missing/unreadable/wrong-size rejection)
 - `test_preprocess.py` — decoding (PNG/JPEG/TIFF/WebP, EXIF, alpha), page-frame warp,
-  fallback warning, skew/noise robustness
-- `test_digits.py` — model artifact, digit segmentation, blank/noise/border handling
-- `test_checkbox.py` — blank/marked/both-marked/tiny-speck checkboxes
-- `test_extract.py` — full D10 field contract, warnings, formats, skew/JPEG
+  fallback warning, skew/noise robustness, shadow/vignette normalization, nested outer
+  frame preference, all four page orientations, missing-reference warning
+- `test_digits.py` — model artifact, digit segmentation, blank/noise/border handling,
+  border-sliver removal, large hollow `0` retention
+- `test_checkbox.py` — blank/marked/both-marked/tiny-speck checkboxes, inset printed
+  outlines remaining blank/unambiguous
+- `test_extract.py` — full D10 field contract, warnings, formats, skew/JPEG, previously
+  failing seeds, shadow/vignette, nested frame, all four orientations, internal digit
+  gap suppression (phone/deposit/NRC), low-confidence stub classifier, orientation
+  suspect/unverified and missing page-frame value withholding
 - `test_evaluate.py` — manifest parsing, raw per-field accuracy report, CLI
 
-Synthetic forms verify the pipeline wiring; they are **not** the bank's evaluation
-corpus. The real 200-form corpus measurement remains pending until the anonymised forms
-are supplied.
+Synthetic forms verify the pipeline wiring and regression conditions (D46); they are
+**not** the bank's evaluation corpus. The real 200-form corpus measurement remains
+pending until the anonymised forms and calibrated real template are supplied.

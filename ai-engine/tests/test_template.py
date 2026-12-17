@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from pipeline.template import (
     DEFAULT_TEMPLATE_PATH,
@@ -11,6 +13,8 @@ from pipeline.template import (
     load_template,
     parse_template,
 )
+
+DEFAULT_PREVIEW = Path(DEFAULT_TEMPLATE_PATH).with_name("template_v1_preview.png")
 
 
 def _raw_template() -> dict:
@@ -48,9 +52,36 @@ def test_default_template_defines_expected_fields() -> None:
 def test_template_loads_from_custom_path(tmp_path: Path) -> None:
     path = tmp_path / "template.json"
     path.write_text(json.dumps(_raw_template()), encoding="utf-8")
+    shutil.copyfile(DEFAULT_PREVIEW, tmp_path / "template_v1_preview.png")
     template = load_template(path)
     assert template.source_path == path
+    assert template.reference_image == (tmp_path / "template_v1_preview.png").resolve()
     assert template.version == "v1-provisional"
+
+
+def test_load_template_requires_reference_image(tmp_path: Path) -> None:
+    raw = _raw_template()
+    raw.pop("reference_image")
+    path = tmp_path / "template.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    shutil.copyfile(DEFAULT_PREVIEW, tmp_path / "template_v1_preview.png")
+    with pytest.raises(TemplateError):
+        load_template(path)
+
+
+def test_load_template_rejects_missing_or_mismatched_reference_image(tmp_path: Path) -> None:
+    path = tmp_path / "template.json"
+    path.write_text(json.dumps(_raw_template()), encoding="utf-8")
+    with pytest.raises(TemplateError):
+        load_template(path)
+
+    Image.new("L", (100, 100), 255).save(tmp_path / "template_v1_preview.png")
+    with pytest.raises(TemplateError):
+        load_template(path)
+
+    (tmp_path / "template_v1_preview.png").write_bytes(b"not an image")
+    with pytest.raises(TemplateError):
+        load_template(path)
 
 
 def test_load_template_missing_file_raises() -> None:
