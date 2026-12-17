@@ -19,6 +19,7 @@ from app.services.customers import CustomerRepository
 from app.services.engine import ExtractionEngine, LocalExtractionEngine
 from app.services.extractions import ExtractionRepository
 from app.services.forms import FormRepository
+from app.services.report_repository import ReportRepository
 from app.services.rpa_logs import RpaRepository
 from app.services.users import UserRepository
 from app.services.verifications import VerificationRepository
@@ -73,6 +74,12 @@ def get_rpa(
     database: Annotated[AsyncDatabase, Depends(get_database)],
 ) -> RpaRepository:
     return RpaRepository(database)
+
+
+def get_reports(
+    database: Annotated[AsyncDatabase, Depends(get_database)],
+) -> ReportRepository:
+    return ReportRepository(database)
 
 
 def get_audit(

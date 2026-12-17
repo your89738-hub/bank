@@ -29,3 +29,16 @@ and installable later.
 ```powershell
 npm run build
 ```
+
+## Phase 9 and 10 pages
+
+- **RPA activity** (`/rpa`, all signed-in users; `src/pages/RpaPage.tsx`) — summary
+  cards and attempt log scoped by the backend. Administrators see all attempts and the
+  **Sync approved queue** button.
+- **Reports** (`/reports`, administrators only; `src/pages/ReportsPage.tsx`) — tabs for
+  Daily Processing, Monthly Processing, User Activity, Extraction Accuracy and RPA
+  Success & Failure; period controls, summary metrics, section tables with totals and
+  notes, and Excel/PDF export downloads (the backend audits each export).
+
+The production build in `Dockerfile` is served by Nginx with the gateway config in
+`../infra/nginx/openflow.conf`; `npm run build` type-checks and bundles the app.

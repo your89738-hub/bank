@@ -35,6 +35,7 @@ from app.services.customers import (
 )
 from app.services.extractions import ExtractionRow
 from app.services.forms import FormFile, FormRow
+from app.services.report_repository import ExtractionData, ProcessingData, UserLabel
 from app.services.rpa_logs import RpaLogRow, RpaRepository
 from app.services.users import UserPublic, UserRecord, normalise_email
 from app.services.verifications import FieldChangeRow, VerificationRow
@@ -1040,3 +1041,61 @@ class FakeVerificationRepository:
         )
         self.rows.append(row)
         return row
+
+class FakeReportRepository:
+    """In-memory PII-minimised projections for report tests."""
+
+    def __init__(self) -> None:
+        self.forms: list[dict[str, Any]] = []
+        self.extractions: list[dict[str, Any]] = []
+        self.customers: list[dict[str, Any]] = []
+        self.verifications: list[dict[str, Any]] = []
+        self.rpa_logs: list[dict[str, Any]] = []
+        self.attempts: list[dict[str, Any]] = []
+        self.approvals: list[dict[str, Any]] = []
+        self.audit_rows: list[dict[str, Any]] = []
+        self.labels: list[UserLabel] = []
+
+    @staticmethod
+    def _between(
+        rows: list[dict[str, Any]], start: datetime, end: datetime
+    ) -> list[dict[str, Any]]:
+        return [row for row in rows if start <= row["created_at"] < end]
+
+    async def processing_data(self, start: datetime, end: datetime) -> ProcessingData:
+        return ProcessingData(
+            forms=self._between(self.forms, start, end),
+            extractions=self._between(self.extractions, start, end),
+            customers=self._between(self.customers, start, end),
+            verifications=self._between(self.verifications, start, end),
+            rpa_logs=self._between(self.rpa_logs, start, end),
+        )
+
+    async def extraction_data(self, start: datetime, end: datetime) -> ExtractionData:
+        return ExtractionData(
+            attempts=self._between(self.attempts, start, end),
+            approvals=self._between(self.approvals, start, end),
+        )
+
+    async def audit_activity(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
+        grouped: dict[tuple[str | None, str], dict[str, Any]] = {}
+        for row in self._between(self.audit_rows, start, end):
+            key = (row.get("actor_id"), str(row.get("action")))
+            bucket = grouped.setdefault(
+                key,
+                {
+                    "actor_id": key[0],
+                    "action": key[1],
+                    "count": 0,
+                    "last_at": row["created_at"],
+                },
+            )
+            bucket["count"] += int(row.get("count", 1))
+            bucket["last_at"] = max(bucket["last_at"], row["created_at"])
+        return list(grouped.values())
+
+    async def user_labels(self) -> list[UserLabel]:
+        return list(self.labels)
+
+    async def rpa_rows(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
+        return self._between(self.rpa_logs, start, end)

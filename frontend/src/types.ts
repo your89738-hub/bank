@@ -252,3 +252,42 @@ export type RpaSyncResult = {
   retries: number
   skipped: number
 }
+
+export type ReportKind =
+  | 'daily_processing'
+  | 'monthly_processing'
+  | 'user_activity'
+  | 'extraction_accuracy'
+  | 'rpa_success'
+
+export type ReportColumn = {
+  key: string
+  label: string
+  align: 'left' | 'right'
+}
+
+export type ReportSection = {
+  key: string
+  title: string
+  columns: ReportColumn[]
+  rows: Record<string, string | number | null>[]
+  totals: Record<string, string | number | null> | null
+}
+
+export type ReportMetric = {
+  label: string
+  value: string | number
+  hint: string | null
+}
+
+export type ReportResult = {
+  kind: ReportKind
+  title: string
+  period_label: string
+  start_date: string
+  end_date: string
+  generated_at: string
+  summary: ReportMetric[]
+  sections: ReportSection[]
+  notes: string[]
+}

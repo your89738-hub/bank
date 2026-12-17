@@ -11,21 +11,29 @@ from app.api.auth import router as auth_router
 from app.api.customers import router as customers_router
 from app.api.dashboard import router as dashboard_router
 from app.api.forms import router as forms_router
+from app.api.reports import router as reports_router
 from app.api.rpa import router as rpa_router
 from app.api.users import router as users_router
 from app.api.verifications import router as verifications_router
 from app.core.config import settings
 from app.core.db import close_async_client, ping
+from app.core.security_headers import SecurityHeadersMiddleware
+from app.core.throttle import login_throttle
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """The MongoDB client is created lazily, so startup needs no database."""
     yield
+    await login_throttle.aclose()
     await close_async_client()
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+app.add_middleware(
+    SecurityHeadersMiddleware,
+    production=settings.environment.strip().lower() == "production",
+)
 
 app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(dashboard_router, prefix=settings.api_prefix)
@@ -33,6 +41,7 @@ app.include_router(customers_router, prefix=settings.api_prefix)
 app.include_router(forms_router, prefix=settings.api_prefix)
 app.include_router(verifications_router, prefix=settings.api_prefix)
 app.include_router(rpa_router, prefix=settings.api_prefix)
+app.include_router(reports_router, prefix=settings.api_prefix)
 app.include_router(users_router, prefix=settings.api_prefix)
 app.include_router(audit_router, prefix=settings.api_prefix)
 

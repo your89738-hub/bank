@@ -5,10 +5,10 @@ This folder holds supporting material only; it never overrides the specification
 
 | Path | Purpose |
 |------|---------|
-| `../ARCHITECTURE.md` | Binding decisions (D1–D30), workflow, collections, phases |
+| `../ARCHITECTURE.md` | Binding decisions (D1–D44), workflow, collections, phases |
 | `decisions/` | One-page records for decisions that need more context than a table row |
 | `diagrams/` | Architecture and data-flow diagrams |
-| `runbooks/` | Operational procedures added from Phase 10 onward |
+| `runbooks/` | Operational procedures: deployment, security and RPA |
 
 ## Adding a decision
 

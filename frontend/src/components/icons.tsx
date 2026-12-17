@@ -226,6 +226,15 @@ export function BotIcon({ size = 20, className }: IconProps) {
   )
 }
 
+export function ChartIcon({ size = 20, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M4 20V4M4 20h16" />
+      <path d="M8 16v-4M12 16V8M16 16v-6M20 16v-3" />
+    </svg>
+  )
+}
+
 export function CloudUploadIcon({ size = 20, className }: IconProps) {
   return (
     <svg {...base(size)} className={className}>

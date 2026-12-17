@@ -5,22 +5,24 @@ forms, lets a human verify and correct them, stores approved records in MongoDB 
 and automates entry into authorised banking software.
 
 **The authoritative specification is [`ARCHITECTURE.md`](ARCHITECTURE.md).** Every change
-must match it, including the binding decisions D1–D41.
+must match it, including the binding decisions D1–D44.
 
 ## Status
 
 | Item | State |
 |------|-------|
-| Specification | v2.8 — decisions D1–D41 recorded |
-| Implementation | Phases 1–8 done (2026-12-14 … 2026-12-17) |
+| Specification | v2.10 — decisions D1–D44 recorded |
+| Implementation | Phases 1–10 done (2026-12-14 … 2026-12-17) |
 | Database | MongoDB Atlas — database `openflow`, ten collections with indexes (D31) |
 | Auth | Argon2id + JWT, admin/user roles, audit trail (D33) |
 | Uploads | Raw-body image upload, local or S3/MinIO storage, per-owner dedupe, preview and soft delete (D38) |
 | Extraction | OpenCV page alignment, provisional single template, local digit MLP, checkbox/vocabulary reading, D28 evaluation harness (D39) |
 | Validation | Synchronous extraction endpoints, stage tracking, cross-field validation, encrypted drafts and scan-plus-draft Uploads preview (D40) |
-| Verification | Owner-only approval/rejection, encrypted customer records, field-by-field change log, stage and audit tracking, editable scan-beside-fields screen; RPA remains Phase 9 (D41) |
+| Verification | Owner-only approval/rejection, encrypted customer records, field-by-field change log, stage and audit tracking, editable scan-beside-fields screen (D41) |
+| RPA | Approved-record queue sync, separate Playwright worker with retry/backoff, owner-scoped logs and summary, `/rpa` page (D42) |
+| Reporting | Five administrator-only reports with Excel/PDF exports recorded in the audit trail (D43) |
 | Scope | Structured extraction only (D18); single form template (D27); accuracy gate pending the 200-form corpus (D20, D28) |
-| Deployment | Docker + Nginx + Ubuntu Server |
+| Deployment | Docker Compose on Ubuntu Server with Nginx TLS gateway, internal Redis/MinIO, backend image and runbooks (D44); live host pending |
 
 ## Repository layout
 

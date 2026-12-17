@@ -6,6 +6,7 @@ without `backend/.env` and never touches Atlas.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from collections.abc import Iterator
 
@@ -26,7 +27,7 @@ def test_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(settings, "jwt_algorithm", "HS256")
     monkeypatch.setattr(settings, "access_token_minutes", 15)
     monkeypatch.setattr(settings, "field_encryption_key", TEST_ENCRYPTION_KEY)
-    login_throttle.clear()
+    asyncio.run(login_throttle.clear())
     get_cipher.cache_clear()
     yield
     get_cipher.cache_clear()

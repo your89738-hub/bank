@@ -4,6 +4,7 @@ import { AuditPage } from './pages/AuditPage'
 import { CustomersPage } from './pages/CustomersPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
+import { ReportsPage } from './pages/ReportsPage'
 import { RpaPage } from './pages/RpaPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { UploadsPage } from './pages/UploadsPage'
@@ -45,7 +46,8 @@ function Screen() {
   }
 
   const isAdmin = user.role === 'admin'
-  const needsAdmin = route.startsWith('/users') || route.startsWith('/audit')
+  const needsAdmin =
+    route.startsWith('/users') || route.startsWith('/audit') || route.startsWith('/reports')
 
   let page
   if (needsAdmin && !isAdmin) {
@@ -56,6 +58,8 @@ function Screen() {
     page = <CustomersPage user={user} />
   } else if (route.startsWith('/rpa')) {
     page = <RpaPage user={user} />
+  } else if (route.startsWith('/reports')) {
+    page = <ReportsPage />
   } else if (route.startsWith('/users')) {
     page = <UsersPage currentUser={user} />
   } else if (route.startsWith('/audit')) {

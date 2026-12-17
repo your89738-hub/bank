@@ -1,3 +1,9 @@
 # Decision records
 
 One-page records for decisions whose rationale is longer than a table row.
+
+| Record | Decision |
+|--------|----------|
+| [`D42-rpa.md`](D42-rpa.md) | RPA banking-software integration (Phase 9) |
+| [`D43-reports.md`](D43-reports.md) | Reporting and exports (Phase 10) |
+| [`D44-security-deployment.md`](D44-security-deployment.md) | Security hardening and deployment topology (Phase 10) |

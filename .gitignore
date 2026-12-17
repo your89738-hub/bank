@@ -35,3 +35,7 @@ backend/var/
 rpa/selectors.json
 rpa/screenshots/
 rpa/traces/
+
+# TLS certificates and ACME challenges for the Nginx gateway
+infra/nginx/certs/
+infra/nginx/acme/

@@ -74,6 +74,13 @@ class Settings(BaseSettings):
     def use_s3_storage(self) -> bool:
         return self.storage_backend.strip().lower() == "s3"
 
+    # Redis (Phase 10, D33/D44). When set and the optional `redis` package is installed,
+    # login throttling is shared across workers. Empty keeps the in-process throttle.
+    redis_url: str = ""
+    redis_timeout_seconds: float = 0.5
+    login_max_failures: int = 5
+    login_window_seconds: int = 900
+
     # RPA worker (Phase 9, D42). Attempt rows are immutable; a retry appends the next
     # attempt after the backoff. Credentials/URLs for the banking portal live only in
     # the RPA worker environment and are never part of the backend settings.

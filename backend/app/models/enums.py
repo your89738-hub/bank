@@ -72,6 +72,16 @@ class AuditAction(StrEnum):
     RPA = "rpa"
 
 
+class ReportKind(StrEnum):
+    """The five reports required by A3 (Phase 10, D43)."""
+
+    DAILY_PROCESSING = "daily_processing"
+    MONTHLY_PROCESSING = "monthly_processing"
+    USER_ACTIVITY = "user_activity"
+    EXTRACTION_ACCURACY = "extraction_accuracy"
+    RPA_SUCCESS = "rpa_success"
+
+
 class IssueSeverity(StrEnum):
     """How seriously a Phase 7 validation finding affects the draft."""
 

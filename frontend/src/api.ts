@@ -11,6 +11,8 @@ import type {
   LoginResult,
   Page,
   RecordStatus,
+  ReportKind,
+  ReportResult,
   Role,
   RpaLog,
   RpaStatus,
@@ -352,5 +354,20 @@ export const api = {
 
   syncRpa(): Promise<RpaSyncResult> {
     return request('/api/rpa/sync', { method: 'POST' })
+  },
+
+  report(
+    kind: ReportKind,
+    query: { date?: string; month?: string; start_date?: string; end_date?: string },
+  ): Promise<ReportResult> {
+    return request(withQuery(`/api/reports/${kind}`, query))
+  },
+
+  reportExport(
+    kind: ReportKind,
+    format: 'xlsx' | 'pdf',
+    query: { date?: string; month?: string; start_date?: string; end_date?: string },
+  ): Promise<Blob> {
+    return requestBlob(withQuery(`/api/reports/${kind}/export`, { ...query, format }))
   },
 }

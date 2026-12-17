@@ -86,7 +86,7 @@ async def login(
     throttle_key = f"{email}|{ip}"
 
     try:
-        login_throttle.check(throttle_key)
+        await login_throttle.check(throttle_key)
     except TooManyAttempts as exc:
         await audit.record(
             action=AuditAction.LOGIN,
@@ -104,7 +104,7 @@ async def login(
 
     if record is None:
         spend_dummy_verification(payload.password)
-        login_throttle.record_failure(throttle_key)
+        await login_throttle.record_failure(throttle_key)
         await audit.record(
             action=AuditAction.LOGIN,
             entity="users",
@@ -118,7 +118,7 @@ async def login(
         )
 
     if not verify_password(payload.password, record.password_hash) or not record.is_active:
-        login_throttle.record_failure(throttle_key)
+        await login_throttle.record_failure(throttle_key)
         await audit.record(
             action=AuditAction.LOGIN,
             entity="users",
@@ -143,7 +143,7 @@ async def login(
         token_version=record.token_version,
     )
     await users.touch_last_login(record.id)
-    login_throttle.reset(throttle_key)
+    await login_throttle.reset(throttle_key)
     await audit.record(
         action=AuditAction.LOGIN,
         entity="users",

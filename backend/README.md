@@ -111,6 +111,43 @@ returns 409 after verification. Success is audited as `approve`/`reject` with no
 detail; in-route failures write a failed `verify`. RPA is not triggered — that is Phase 9.
 After pulling Phase 8, run `init-db.py` once to create the new `uq_form_id` index.
 
+**Phase 9** — RPA banking-software integration (D42):
+
+| Method | Path | Who | Purpose |
+|--------|------|-----|---------|
+| `GET` | `/api/rpa/logs` | authenticated | RPA attempts, owner-scoped for users and full for admins |
+| `GET` | `/api/rpa/summary` | authenticated | status counts, owner-scoped for users |
+| `POST` | `/api/rpa/sync` | admin | queue live approved records without a log and due retries; never calls the portal |
+
+Only live `approved` customer records are ever queued or processed; drafts, rejected and
+soft-deleted records are skipped, and Phase 8 approval never triggers RPA. The separate
+Playwright worker (`../rpa/worker.py`) claims queued attempts atomically, re-checks
+approval immediately before the portal call, writes every outcome to `rpa_logs` and
+updates the customer's `rpa` stage and audit trail. Retries are configured with
+`OPENFLOW_RPA_MAX_ATTEMPTS` (default 3) and `OPENFLOW_RPA_RETRY_BACKOFF_SECONDS` (default
+300); attempt `n` waits `backoff * 2**(n-1)` and appends a new log row. Portal selectors
+live in git-ignored `rpa/selectors.json` (see `../rpa/selectors.example.json`) and
+credentials come only from the worker environment (`OPENFLOW_RPA_USERNAME` /
+`OPENFLOW_RPA_PASSWORD`). Stored failure messages contain only the exception class name.
+
+**Phase 10** — reporting, security hardening and deployment (D43, D44):
+
+| Method | Path | Who | Purpose |
+|--------|------|-----|---------|
+| `GET` | `/api/reports/{kind}` | admin | one of the five reports (`daily_processing`, `monthly_processing`, `user_activity`, `extraction_accuracy`, `rpa_success`) |
+| `GET` | `/api/reports/{kind}/export?format=xlsx\|pdf` | admin | Excel/PDF export; audited as `export` |
+
+Reports are built from PII-minimised projections in `app/services/reports.py` with periods
+selected in `Asia/Yangon` (ranges capped at 366 days); invalid parameters return 422.
+Exports are dependency-free (`app/services/report_export.py`) and sent as attachments
+with `Cache-Control: no-store`. The failed-login throttle (`app/core/throttle.py`) uses a
+hashed Redis sorted set shared across workers when `OPENFLOW_REDIS_URL` is set and the
+optional `redis` extra is installed, with the in-process store kept as a fail-safe.
+`app/core/security_headers.py` adds CSP/HSTS/security headers to every response.
+Production deployment uses Docker Compose (`../infra/docker-compose.prod.yml`), Nginx
+(`../infra/nginx/openflow.conf`), and the images built from `Dockerfile`; see
+`../docs/runbooks/deployment.md`, `security.md` and `rpa.md`.
+
 ## Configuration
 
 Copy `.env.example` to `.env`. Two layouts are supported:
@@ -155,6 +192,20 @@ Extraction engine (Phase 7, D40):
 | Variable | Purpose |
 |----------|---------|
 | `OPENFLOW_AI_ENGINE_DIR` | path to the local `ai-engine` directory; empty uses `../ai-engine` relative to the repository |
+
+Reporting, RPA and deployment (Phases 9–10, D42–D44):
+
+| Variable | Purpose |
+|----------|---------|
+| `OPENFLOW_REDIS_URL` | Redis URL for the shared login throttle; empty uses the in-process store |
+| `OPENFLOW_REDIS_TIMEOUT_SECONDS` | Redis operation timeout (default 0.5 s; failures fall back) |
+| `OPENFLOW_LOGIN_MAX_FAILURES` / `OPENFLOW_LOGIN_WINDOW_SECONDS` | Throttle limit (default 5 per 900 s) |
+| `OPENFLOW_RPA_MAX_ATTEMPTS` / `OPENFLOW_RPA_RETRY_BACKOFF_SECONDS` | RPA retry policy (default 3 attempts, 300 s backoff) |
+
+Install the Redis client only when using a shared throttle:
+`..\.venv\Scripts\python.exe -m pip install -e ".[redis]"`.
+Production env template: `.env.production.example`; the production stack also needs
+`../infra/.env` for MinIO credentials and bucket name.
 
 ## Commands
 

@@ -4,6 +4,7 @@ import { initials } from '../format'
 import type { User } from '../types'
 import {
   BotIcon,
+  ChartIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CloudUploadIcon,
@@ -28,6 +29,7 @@ const NAV: NavItem[] = [
   { path: '/forms', label: 'Uploads', icon: <CloudUploadIcon /> },
   { path: '/customers', label: 'Customers', icon: <PeopleIcon /> },
   { path: '/rpa', label: 'RPA activity', icon: <BotIcon /> },
+  { path: '/reports', label: 'Reports', icon: <ChartIcon />, adminOnly: true },
   { path: '/users', label: 'Accounts', icon: <UserIcon />, adminOnly: true },
   { path: '/audit', label: 'Audit trail', icon: <ShieldIcon />, adminOnly: true },
   { path: '/settings', label: 'Settings', icon: <GearIcon /> },
