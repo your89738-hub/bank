@@ -200,6 +200,27 @@ class FormRepository:
             upsert=True,
         )
 
+    async def set_status(
+        self,
+        form_id: str,
+        status: RecordStatus,
+        *,
+        expected: RecordStatus | None = None,
+    ) -> bool:
+        """Move a live form to a new lifecycle status.
+
+        Passing `expected` makes the update conditional, so two concurrent verification
+        requests cannot both settle the same form (the loser gets `False`).
+        """
+        query: dict[str, Any] = {"form_id": form_id, "deleted_at": None}
+        if expected is not None:
+            query["status"] = expected.value
+        result = await self._collection.update_one(
+            query,
+            {"$set": {"status": status.value, "updated_at": datetime.now(UTC)}},
+        )
+        return result.matched_count == 1
+
     async def list_rows(
         self,
         viewer: UserPublic,

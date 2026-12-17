@@ -14,6 +14,8 @@ import type {
   Role,
   TokenResult,
   User,
+  VerificationFields,
+  VerificationResult,
 } from './types'
 
 const TOKEN_KEY = 'openflow.token'
@@ -242,6 +244,20 @@ export const api = {
 
   deleteForm(formId: string): Promise<void> {
     return request(`/api/forms/${formId}`, { method: 'DELETE' })
+  },
+
+  verifyForm(
+    formId: string,
+    input: {
+      decision: 'approve' | 'reject'
+      fields?: VerificationFields
+      note?: string
+    },
+  ): Promise<VerificationResult> {
+    return request(`/api/forms/${formId}/verification`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
   },
 
   users(query: {

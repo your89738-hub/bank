@@ -20,6 +20,7 @@ from app.services.engine import ExtractionEngine, LocalExtractionEngine
 from app.services.extractions import ExtractionRepository
 from app.services.forms import FormRepository
 from app.services.users import UserRepository
+from app.services.verifications import VerificationRepository
 
 
 def get_database() -> AsyncDatabase:
@@ -54,6 +55,12 @@ def get_extractions(
     database: Annotated[AsyncDatabase, Depends(get_database)],
 ) -> ExtractionRepository:
     return ExtractionRepository(database)
+
+
+def get_verifications(
+    database: Annotated[AsyncDatabase, Depends(get_database)],
+) -> VerificationRepository:
+    return VerificationRepository(database)
 
 
 def get_engine() -> ExtractionEngine:

@@ -110,6 +110,42 @@ export type Extraction = {
   created_at: string
 }
 
+export type VerificationFields = {
+  full_name: string
+  nrc_number: string
+  date_of_birth: string
+  phone_number: string
+  address: string
+  branch: Branch
+  account_type: AccountType
+  initial_deposit: number
+}
+
+export type FieldChange = {
+  field: string
+  previous: unknown
+  corrected: unknown
+}
+
+export type Verification = {
+  id: string
+  form_id: string
+  customer_id: string | null
+  actor_id: string
+  action: 'submit' | 'approve' | 'reject' | 'correct'
+  changes: FieldChange[]
+  note: string | null
+  created_at: string
+}
+
+export type VerificationResult = {
+  decision: 'approve' | 'reject'
+  form: FormRow
+  customer: Customer | null
+  verification: Verification
+  attempt: number | null
+}
+
 export type Page<T> = {
   items: T[]
   total: number

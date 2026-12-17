@@ -11,7 +11,7 @@ from __future__ import annotations
 import anyio
 
 from app.core.storage import StorageBackend
-from app.models.enums import PipelineStage, StageState
+from app.models.enums import PipelineStage, RecordStatus, StageState
 from app.services.engine import (
     EngineContractError,
     ExtractionEngine,
@@ -25,6 +25,10 @@ from app.services.users import UserPublic
 
 class FormNotFoundError(Exception):
     """The form does not exist or is outside the viewer's scope."""
+
+
+class FormAlreadyVerifiedError(Exception):
+    """The form has already been approved or rejected and is closed to extraction."""
 
 
 class ExtractionFailedError(Exception):
@@ -69,6 +73,8 @@ class ExtractionService:
         row = await self._forms.get_row(viewer, form_id)
         if row is None:
             raise FormNotFoundError(form_id)
+        if row.status is not RecordStatus.DRAFT:
+            raise FormAlreadyVerifiedError(form_id)
         file = await self._forms.get_file(viewer, form_id)
         if file is None:
             raise FormNotFoundError(form_id)
@@ -201,5 +207,6 @@ class ExtractionService:
 __all__ = [
     "ExtractionFailedError",
     "ExtractionService",
+    "FormAlreadyVerifiedError",
     "FormNotFoundError",
 ]

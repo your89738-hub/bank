@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 
 import { ApiError, api } from '../api'
 import { ExtractionDraft } from '../components/ExtractionDraft'
+import { VerificationForm } from '../components/VerificationForm'
 import { CloudUploadIcon, EyeIcon, SearchIcon, TrashIcon } from '../components/icons'
 import {
   EmptyState,
@@ -20,6 +21,7 @@ import {
   type Page,
   type RecordStatus,
   type User,
+  type VerificationResult,
 } from '../types'
 
 const PAGE_SIZE = 10
@@ -43,11 +45,20 @@ function Field({ label, value }: { label: string; value: string }) {
 type FormPreviewProps = {
   row: FormRow
   canDelete: boolean
+  canVerify: boolean
   onClose: () => void
   onDeleted: () => void
+  onVerified: (result: VerificationResult) => void
 }
 
-function FormPreview({ row, canDelete, onClose, onDeleted }: FormPreviewProps) {
+function FormPreview({
+  row,
+  canDelete,
+  canVerify,
+  onClose,
+  onDeleted,
+  onVerified,
+}: FormPreviewProps) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -177,19 +188,25 @@ function FormPreview({ row, canDelete, onClose, onDeleted }: FormPreviewProps) {
           )}
         </div>
 
-        <section className="extraction-card" aria-label="Extracted draft">
+        <section className="extraction-card" aria-label="Verification">
           <div className="extraction-head">
             <div>
-              <h3>Extracted draft</h3>
-              <span className="panel-note">Machine-read values · read-only</span>
+              <h3>{canVerify ? 'Verify the eight fields' : 'Extracted draft'}</h3>
+              <span className="panel-note">
+                {canVerify
+                  ? 'Check against the scan, correct, then approve or reject'
+                  : 'Machine-read values · read-only'}
+              </span>
             </div>
-            <button
-              className="btn btn-primary btn-sm"
-              onClick={runExtraction}
-              disabled={extracting || extractionLoading}
-            >
-              {extracting ? 'Extracting…' : extraction ? 'Re-run extraction' : 'Extract fields'}
-            </button>
+            {row.status === 'draft' && (
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={runExtraction}
+                disabled={extracting || extractionLoading}
+              >
+                {extracting ? 'Extracting…' : extraction ? 'Re-run extraction' : 'Extract fields'}
+              </button>
+            )}
           </div>
           {extractionError && (
             <Notice tone="error" onDismiss={() => setExtractionError(null)}>
@@ -198,6 +215,13 @@ function FormPreview({ row, canDelete, onClose, onDeleted }: FormPreviewProps) {
           )}
           {extractionLoading ? (
             <p className="extraction-empty">Loading extraction…</p>
+          ) : canVerify ? (
+            <VerificationForm
+              key={`${row.form_id}-${extraction?.id ?? 'manual'}`}
+              row={row}
+              extraction={extraction}
+              onVerified={onVerified}
+            />
           ) : extraction ? (
             <ExtractionDraft extraction={extraction} />
           ) : (
@@ -206,6 +230,21 @@ function FormPreview({ row, canDelete, onClose, onDeleted }: FormPreviewProps) {
                 No extraction yet for this upload. Extract fields to create the first draft.
               </p>
             )
+          )}
+          {!canVerify && row.status === 'draft' && (
+            <p className="extraction-note">
+              Only the uploader can verify and approve this form.
+            </p>
+          )}
+          {row.status === 'approved' && (
+            <p className="extraction-note">
+              Approved · the verified values were saved to Customers.
+            </p>
+          )}
+          {row.status === 'rejected' && (
+            <p className="extraction-note">
+              Rejected · no customer record was created.
+            </p>
           )}
         </section>
       </div>
@@ -335,6 +374,8 @@ export function UploadsPage({ user }: UploadsPageProps) {
 
   const canDeleteSelected =
     selected !== null && (user.role === 'admin' || selected.owner_id === user.id)
+  const canVerifySelected =
+    selected !== null && selected.owner_id === user.id && selected.status === 'draft'
 
   return (
     <>
@@ -532,9 +573,22 @@ export function UploadsPage({ user }: UploadsPageProps) {
         <FormPreview
           row={selected}
           canDelete={canDeleteSelected}
+          canVerify={canVerifySelected}
           onClose={() => setSelected(null)}
           onDeleted={() => {
             setSelected(null)
+            void load()
+          }}
+          onVerified={(result) => {
+            setSelected(null)
+            setError(null)
+            if (result.customer) {
+              setNotice(
+                `${result.form.form_id} approved and saved as ${result.customer.customer_id}.`,
+              )
+            } else {
+              setNotice(`${result.form.form_id} rejected. No customer record was created.`)
+            }
             void load()
           }}
         />

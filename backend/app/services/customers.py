@@ -8,6 +8,7 @@ neither ciphertext nor unnecessary plaintext reaches the browser.
 from __future__ import annotations
 
 import re
+import secrets
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -15,14 +16,30 @@ from bson import ObjectId
 from bson.errors import InvalidId
 from pydantic import BaseModel, ConfigDict
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import DuplicateKeyError
 
 from app.core.crypto import get_cipher, is_encrypted
 from app.core.masking import mask_address, mask_name, mask_nrc, mask_phone
+from app.models.customer import CustomerFields
 from app.models.enums import AccountType, Branch, RecordStatus
 from app.services.users import UserPublic
 
 CUSTOMERS = "customers"
 ENCRYPTED_FIELDS = ("nrc_number", "phone_number", "address")
+
+# Same Crockford-style alphabet as form IDs: no I, L, O or U.
+_ID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+class CustomerExistsError(Exception):
+    """A live customer record already exists for this form."""
+
+
+def new_customer_id(now: datetime | None = None, *, length: int = 6) -> str:
+    """`CUS-<year>-<6 chars>`, e.g. CUS-2026-7K4Q2M."""
+    year = (now or datetime.now(UTC)).year
+    body = "".join(secrets.choice(_ID_ALPHABET) for _ in range(length))
+    return f"CUS-{year}-{body}"
 
 
 class CustomerRow(BaseModel):
@@ -47,14 +64,30 @@ class CustomerRow(BaseModel):
     masked: bool
 
 
-def _decrypt(document: dict) -> dict:
+def encrypt_customer_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    """Encrypt the sensitive values before insert; field names are bound as AAD."""
     cipher = get_cipher()
-    decrypted = dict(document)
+    encrypted = dict(fields)
+    for field in ENCRYPTED_FIELDS:
+        value = fields.get(field)
+        if isinstance(value, str):
+            encrypted[field] = cipher.encrypt(field, value)
+    return encrypted
+
+
+def decrypt_customer_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    """Reverse `encrypt_customer_fields`; plaintext legacy values pass through."""
+    cipher = get_cipher()
+    decrypted = dict(fields)
     for field in ENCRYPTED_FIELDS:
         value = decrypted.get(field)
         if is_encrypted(value):
             decrypted[field] = cipher.decrypt(field, value)
     return decrypted
+
+
+def _decrypt(document: dict) -> dict:
+    return decrypt_customer_fields(document)
 
 
 def _masked_copy(document: dict) -> dict:
@@ -168,6 +201,49 @@ class CustomerRepository:
             {"$set": {"deleted_at": datetime.now(UTC), "updated_at": datetime.now(UTC)}},
         )
         return result.matched_count == 1
+
+    async def create_verified(
+        self, *, viewer: UserPublic, form_id: str, fields: CustomerFields
+    ) -> CustomerRow:
+        """Insert the approved eight-field record with sensitive values encrypted.
+
+        `uq_form_id` guarantees one live customer per form; a duplicate raises
+        `CustomerExistsError` so the service can turn it into a 409 without a second row.
+        """
+        now = datetime.now(UTC)
+        payload = encrypt_customer_fields(fields.model_dump(mode="json"))
+        for _ in range(5):
+            document: dict[str, Any] = {
+                "customer_id": new_customer_id(now),
+                "form_id": form_id,
+                "full_name": payload["full_name"],
+                "nrc_number": payload["nrc_number"],
+                "date_of_birth": payload["date_of_birth"],
+                "phone_number": payload["phone_number"],
+                "address": payload["address"],
+                "branch": payload["branch"],
+                "account_type": payload["account_type"],
+                "initial_deposit": int(payload["initial_deposit"]),
+                "status": RecordStatus.APPROVED.value,
+                "created_by": viewer.id,
+                "created_at": now,
+                "updated_at": now,
+                "deleted_at": None,
+            }
+            try:
+                result = await self._collection.insert_one(document)
+            except DuplicateKeyError:
+                existing = await self._collection.find_one(
+                    {"form_id": form_id, "deleted_at": None}
+                )
+                if existing is not None:
+                    raise CustomerExistsError(form_id) from None
+                # A `customer_id` collision is astronomically unlikely; try a fresh id.
+                continue
+            return self._to_row(
+                {**document, "_id": result.inserted_id}, viewer, reveal=True
+            )
+        raise RuntimeError("could not allocate a customer id")
 
     async def count(self, viewer: UserPublic, *, status: RecordStatus | None = None) -> int:
         query = self._scope(viewer)

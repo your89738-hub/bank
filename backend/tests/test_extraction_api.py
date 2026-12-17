@@ -403,3 +403,13 @@ def test_persistence_failure_returns_500_without_storing_a_draft(
     assert extractions.rows == []
     assert forms.stages[(FORM_ID, "validate")][0] is StageState.DONE
     assert extract_audits(audit)[-1]["detail"]["error_type"] == "ExtractionFailedError"
+
+
+def test_verified_form_cannot_be_extracted_again(forms, engine, audit) -> None:
+    forms.documents[0]["status"] = "approved"
+
+    response = extract(clerk_headers())
+
+    assert response.status_code == 409
+    assert engine.calls == 0
+    assert extract_audits(audit)[-1]["detail"]["result"] == "failed"

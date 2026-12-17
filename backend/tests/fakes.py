@@ -26,10 +26,11 @@ from app.models.enums import (
     UserRole,
 )
 from app.services.audit import AuditEvent
-from app.services.customers import CustomerRow
+from app.services.customers import CustomerExistsError, CustomerRow, new_customer_id
 from app.services.extractions import ExtractionRow
 from app.services.forms import FormFile, FormRow
 from app.services.users import UserPublic, UserRecord, normalise_email
+from app.services.verifications import FieldChangeRow, VerificationRow
 
 OWNER_ID = "507f1f77bcf86cd799439011"
 ADMIN_ID = "507f1f77bcf86cd799439012"
@@ -408,6 +409,26 @@ class FakeCustomerRepository:
                 return True
         return False
 
+    async def create_verified(
+        self, *, viewer: UserPublic, form_id: str, fields
+    ) -> CustomerRow:
+        if any(
+            d["form_id"] == form_id and not d.get("deleted_at")
+            for d in self.documents
+        ):
+            raise CustomerExistsError(form_id)
+        document = {
+            "_id": next_id(),
+            "customer_id": new_customer_id(),
+            "form_id": form_id,
+            **fields.model_dump(mode="json"),
+            "status": RecordStatus.APPROVED.value,
+            "created_by": viewer.id,
+            "created_at": datetime.now(UTC),
+        }
+        self.documents.append(document)
+        return self._row(document, viewer, reveal=True)
+
     async def count(
         self, viewer: UserPublic, *, status: RecordStatus | None = None
     ) -> int:
@@ -574,6 +595,21 @@ class FakeFormRepository:
     ) -> None:
         self.stages[(form_id, stage.value)] = (state, message)
         self.stage_history.append((form_id, stage.value, state.value, message))
+
+    async def set_status(
+        self,
+        form_id: str,
+        status: RecordStatus,
+        *,
+        expected: RecordStatus | None = None,
+    ) -> bool:
+        for document in self.documents:
+            if document["form_id"] == form_id:
+                if expected is not None and document["status"] != expected.value:
+                    return False
+                document["status"] = status.value
+                return True
+        return False
 
     async def list_rows(
         self,
@@ -745,3 +781,36 @@ class FakeExtractionRepository:
             return None
         return max(candidates, key=lambda row: row.attempt)
 
+
+
+class FakeVerificationRepository:
+    """Same surface as `app.services.verifications.VerificationRepository`."""
+
+    def __init__(self) -> None:
+        self.rows: list[VerificationRow] = []
+        self.error: Exception | None = None
+
+    async def record(
+        self,
+        *,
+        form_id: str,
+        customer_id: str | None,
+        actor_id: str,
+        action: str,
+        changes: list[dict[str, Any]],
+        note: str | None = None,
+    ) -> VerificationRow:
+        if self.error is not None:
+            raise self.error
+        row = VerificationRow(
+            id=next_id(),
+            form_id=form_id,
+            customer_id=customer_id,
+            actor_id=actor_id,
+            action=action,
+            changes=[FieldChangeRow(**change) for change in changes],
+            note=note,
+            created_at=datetime.now(UTC),
+        )
+        self.rows.append(row)
+        return row

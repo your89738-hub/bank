@@ -56,6 +56,7 @@ from app.services.engine import (
 from app.services.extraction import (
     ExtractionFailedError,
     ExtractionService,
+    FormAlreadyVerifiedError,
     FormNotFoundError,
 )
 from app.services.extractions import ExtractionRepository, ExtractionRow
@@ -296,6 +297,18 @@ async def extract_form_fields(
     except FormNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Form not found"
+        ) from error
+    except FormAlreadyVerifiedError as error:
+        await _audit_extract(
+            audit,
+            request,
+            user,
+            form_id,
+            {"result": "failed", "error_type": type(error).__name__},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Form has already been verified",
         ) from error
     except EngineInputError as error:
         await _audit_extract(

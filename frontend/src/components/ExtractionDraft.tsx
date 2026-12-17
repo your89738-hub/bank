@@ -1,7 +1,7 @@
 import { formatDate, formatKyat } from '../format'
 import type { ExtractedFieldValues, Extraction } from '../types'
 
-const FIELD_ORDER: Array<keyof ExtractedFieldValues> = [
+export const FIELD_ORDER: Array<keyof ExtractedFieldValues> = [
   'full_name',
   'nrc_number',
   'date_of_birth',
@@ -12,7 +12,7 @@ const FIELD_ORDER: Array<keyof ExtractedFieldValues> = [
   'initial_deposit',
 ]
 
-const FIELD_LABELS: Record<keyof ExtractedFieldValues, string> = {
+export const FIELD_LABELS: Record<keyof ExtractedFieldValues, string> = {
   full_name: 'Full name',
   nrc_number: 'NRC number',
   date_of_birth: 'Date of birth',
@@ -47,7 +47,7 @@ function fieldText(extraction: Extraction, field: keyof ExtractedFieldValues): s
   return String(value)
 }
 
-function confidenceText(value: number | null | undefined): string | null {
+export function confidenceText(value: number | null | undefined): string | null {
   return value === null || value === undefined ? null : `${Math.round(value * 100)}%`
 }
 

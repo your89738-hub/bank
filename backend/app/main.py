@@ -12,6 +12,7 @@ from app.api.customers import router as customers_router
 from app.api.dashboard import router as dashboard_router
 from app.api.forms import router as forms_router
 from app.api.users import router as users_router
+from app.api.verifications import router as verifications_router
 from app.core.config import settings
 from app.core.db import close_async_client, ping
 
@@ -29,6 +30,7 @@ app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(dashboard_router, prefix=settings.api_prefix)
 app.include_router(customers_router, prefix=settings.api_prefix)
 app.include_router(forms_router, prefix=settings.api_prefix)
+app.include_router(verifications_router, prefix=settings.api_prefix)
 app.include_router(users_router, prefix=settings.api_prefix)
 app.include_router(audit_router, prefix=settings.api_prefix)
 

@@ -94,6 +94,23 @@ the field-bound cipher; engine evidence is never stored or audited, and the `ext
 audit entry carries only non-PII detail. Error mapping: decode/input 422, engine
 unavailable 503, contract/persistence failure 500, unknown or out-of-scope form 404.
 
+**Phase 8** — human verification and approval (D41):
+
+| Method | Path | Who | Purpose |
+|--------|------|-----|---------|
+| `POST` | `/api/forms/{form_id}/verification` | uploader only | approve (all eight fields) or reject; returns the updated form, log and created customer |
+
+Only the uploader can verify their own upload; an administrator sees the form but gets
+403, and another General User gets 404 (D12). Approval validates the eight D10 fields,
+compares them field by field with the latest extraction attempt, encrypts and inserts the
+`customers` record (D32/D34), moves the form to `approved`, records the changes in
+`verification_logs` and marks `verify`/`save` done. Rejection moves the form to `rejected`
+and creates no customer. Sensitive change values in the log are encrypted too. A form can
+be settled only once (`uq_form_id` on live customers); repeats return 409, and extraction
+returns 409 after verification. Success is audited as `approve`/`reject` with non-PII
+detail; in-route failures write a failed `verify`. RPA is not triggered — that is Phase 9.
+After pulling Phase 8, run `init-db.py` once to create the new `uq_form_id` index.
+
 ## Configuration
 
 Copy `.env.example` to `.env`. Two layouts are supported:

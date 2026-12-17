@@ -10,7 +10,9 @@ the React implementation is built from scratch (D3).
 - A minimal status screen that calls `GET /health`.
 
 The admin dashboard is Phase 4. The user dashboard is its permission-reduced variant
-(D11). The verification screen is designed in Phase 8 from the §5 flow (D16).
+(D11). Phase 8 adds the step-8 verification screen inside the Uploads preview: the scan
+beside an editable eight-field form with confidence, issues, read-only branch and
+approve/reject actions (D16, D41).
 
 ## Run
 

@@ -5,19 +5,20 @@ forms, lets a human verify and correct them, stores approved records in MongoDB 
 and automates entry into authorised banking software.
 
 **The authoritative specification is [`ARCHITECTURE.md`](ARCHITECTURE.md).** Every change
-must match it, including the binding decisions D1–D40.
+must match it, including the binding decisions D1–D41.
 
 ## Status
 
 | Item | State |
 |------|-------|
-| Specification | v2.7 — decisions D1–D40 recorded |
-| Implementation | Phases 1–7 done (2026-12-14 … 2026-12-16) |
+| Specification | v2.8 — decisions D1–D41 recorded |
+| Implementation | Phases 1–8 done (2026-12-14 … 2026-12-17) |
 | Database | MongoDB Atlas — database `openflow`, ten collections with indexes (D31) |
 | Auth | Argon2id + JWT, admin/user roles, audit trail (D33) |
 | Uploads | Raw-body image upload, local or S3/MinIO storage, per-owner dedupe, preview and soft delete (D38) |
 | Extraction | OpenCV page alignment, provisional single template, local digit MLP, checkbox/vocabulary reading, D28 evaluation harness (D39) |
-| Validation | Synchronous extraction endpoints, stage tracking, cross-field validation, encrypted drafts and scan-plus-draft Uploads preview; human verification is Phase 8 (D40) |
+| Validation | Synchronous extraction endpoints, stage tracking, cross-field validation, encrypted drafts and scan-plus-draft Uploads preview (D40) |
+| Verification | Owner-only approval/rejection, encrypted customer records, field-by-field change log, stage and audit tracking, editable scan-beside-fields screen; RPA remains Phase 9 (D41) |
 | Scope | Structured extraction only (D18); single form template (D27); accuracy gate pending the 200-form corpus (D20, D28) |
 | Deployment | Docker + Nginx + Ubuntu Server |
 

@@ -27,6 +27,14 @@ COLLECTIONS: dict[str, list[IndexModel]] = {
     ],
     "customers": [
         IndexModel([("customer_id", ASCENDING)], unique=True, name="uq_customer_id"),
+        # One live approved record per form (D41); soft-deleted rows are excluded so a
+        # compensation rollback never blocks a later retry.
+        IndexModel(
+            [("form_id", ASCENDING)],
+            unique=True,
+            name="uq_form_id",
+            partialFilterExpression={"deleted_at": None},
+        ),
         IndexModel(
             [("created_by", ASCENDING), CREATED_DESC], name="ix_owner_created"
         ),
