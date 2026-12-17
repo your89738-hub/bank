@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { initials } from '../format'
 import type { User } from '../types'
 import {
+  BotIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CloudUploadIcon,
@@ -26,6 +27,7 @@ const NAV: NavItem[] = [
   { path: '/dashboard', label: 'Dashboard', icon: <HomeIcon /> },
   { path: '/forms', label: 'Uploads', icon: <CloudUploadIcon /> },
   { path: '/customers', label: 'Customers', icon: <PeopleIcon /> },
+  { path: '/rpa', label: 'RPA activity', icon: <BotIcon /> },
   { path: '/users', label: 'Accounts', icon: <UserIcon />, adminOnly: true },
   { path: '/audit', label: 'Audit trail', icon: <ShieldIcon />, adminOnly: true },
   { path: '/settings', label: 'Settings', icon: <GearIcon /> },

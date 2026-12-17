@@ -80,6 +80,8 @@ COLLECTIONS: dict[str, list[IndexModel]] = {
             name="uq_customer_attempt",
         ),
         IndexModel([("customer_id", ASCENDING), CREATED_DESC], name="ix_customer_created"),
+        IndexModel([("owner_id", ASCENDING), CREATED_DESC], name="ix_owner_created"),
+        IndexModel([("status", ASCENDING), CREATED_ASC], name="ix_status_created"),
     ],
     "audit_logs": [
         IndexModel([CREATED_DESC], name="ix_created"),

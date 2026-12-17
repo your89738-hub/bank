@@ -1,0 +1,155 @@
+"""RPA bank-portal adapter tests. No browser or network is needed (Phase 9, D42)."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from bank_portal import (  # noqa: E402
+    Credentials,
+    PlaywrightBankPortal,
+    PortalConfigError,
+    PortalSubmissionError,
+    PortalSettings,
+    REQUIRED_FIELDS,
+    SelectorProfile,
+    field_values,
+    load_credentials,
+)
+
+EXAMPLE = Path(__file__).resolve().parent.parent / "selectors.example.json"
+
+
+class FakePage:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple] = []
+
+    def set_default_timeout(self, timeout_ms: int) -> None:
+        self.calls.append(("timeout", timeout_ms))
+
+    def goto(self, url: str) -> None:
+        if self.error is not None:
+            raise self.error
+        self.calls.append(("goto", url))
+
+    def fill(self, selector: str, value: str) -> None:
+        self.calls.append(("fill", selector, value))
+
+    def select_option(self, selector: str, value: str) -> None:
+        self.calls.append(("select", selector, value))
+
+    def check(self, selector: str) -> None:
+        self.calls.append(("check", selector))
+
+    def click(self, selector: str) -> None:
+        self.calls.append(("click", selector))
+
+    def wait_for_selector(self, selector: str) -> None:
+        self.calls.append(("wait", selector))
+
+
+def customer():
+    return SimpleNamespace(
+        full_name="Aung Aung",
+        nrc_number="12/ABC(N)123456",
+        date_of_birth="1990-01-02",
+        phone_number="09771234567",
+        address="No. 12, Meiktila",
+        branch=SimpleNamespace(value="Meiktila"),
+        account_type=SimpleNamespace(value="Savings"),
+        initial_deposit=50000,
+    )
+
+
+def test_example_selector_profile_is_valid() -> None:
+    profile = SelectorProfile.from_file(EXAMPLE)
+
+    assert set(profile.fields) == set(REQUIRED_FIELDS)
+    assert profile.fields["account_type"].action == "select"
+    assert profile.fields["date_of_birth"].date_format == "dmy"
+    assert profile.headless is True
+
+
+def test_profile_rejects_missing_fields_and_bad_urls() -> None:
+    import json
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["fields"].pop("initial_deposit")
+    with pytest.raises(PortalConfigError, match="missing fields"):
+        SelectorProfile.from_dict(payload)
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["login_url"] = "file:///etc/passwd"
+    with pytest.raises(PortalConfigError, match="http"):
+        SelectorProfile.from_dict(payload)
+
+
+def test_credentials_come_from_env_and_are_redacted(monkeypatch) -> None:
+    monkeypatch.delenv("OPENFLOW_RPA_USERNAME", raising=False)
+    monkeypatch.delenv("OPENFLOW_RPA_PASSWORD", raising=False)
+    with pytest.raises(PortalConfigError, match="OPENFLOW_RPA_USERNAME"):
+        load_credentials()
+
+    monkeypatch.setenv("OPENFLOW_RPA_USERNAME", "worker@example.com")
+    monkeypatch.setenv("OPENFLOW_RPA_PASSWORD", "super-secret-portal-password")
+    credentials = load_credentials()
+
+    assert credentials.username == "worker@example.com"
+    assert credentials.password == "super-secret-portal-password"
+    assert "super-secret" not in repr(credentials)
+    settings = PortalSettings(SelectorProfile.from_file(EXAMPLE), credentials)
+    assert "super-secret" not in repr(settings)
+
+
+def test_field_values_maps_enum_values_to_strings() -> None:
+    values = field_values(customer())
+
+    assert values["branch"] == "Meiktila"
+    assert values["account_type"] == "Savings"
+    assert values["initial_deposit"] == "50000"
+    assert set(values) == set(REQUIRED_FIELDS)
+
+
+def test_submit_logs_in_and_fills_every_field_without_leaking_secrets() -> None:
+    profile = SelectorProfile.from_file(EXAMPLE)
+    credentials = Credentials(username="worker@example.com", password="portal-password-1")
+    page = FakePage()
+    portal = PlaywrightBankPortal(
+        PortalSettings(profile, credentials), page_factory=lambda: page
+    )
+
+    portal.submit(customer())
+    portal.submit(customer())  # second call reuses the fake logged-in session
+
+    calls = page.calls
+    assert ("fill", "#username", "worker@example.com") in calls
+    assert ("fill", "#password", "portal-password-1") in calls
+    assert ("fill", "#dateOfBirth", "02/01/1990") in calls
+    assert ("select", "#branch", "Meiktila") in calls
+    assert ("select", "#accountType", "Savings") in calls
+    assert ("fill", "#initialDeposit", "50000") in calls
+    assert calls.count(("click", "#saveAccount")) == 2
+    assert calls.count(("goto", profile.login_url)) == 1
+
+
+def test_portal_errors_do_not_expose_credentials_or_customer_values() -> None:
+    profile = SelectorProfile.from_file(EXAMPLE)
+    credentials = Credentials(username="worker@example.com", password="portal-password-1")
+    page = FakePage(error=RuntimeError("phone=09771234567 password=portal-password-1"))
+    portal = PlaywrightBankPortal(
+        PortalSettings(profile, credentials), page_factory=lambda: page
+    )
+
+    with pytest.raises(PortalSubmissionError) as excinfo:
+        portal.submit(customer())
+
+    message = str(excinfo.value)
+    assert message == "bank portal submission failed"
+    assert "portal-password-1" not in message
+    assert "09771234567" not in message

@@ -64,6 +64,28 @@ class CustomerRow(BaseModel):
     masked: bool
 
 
+class ApprovedCustomer(BaseModel):
+    """Decrypted approved record handed to the RPA worker (D42).
+
+    This model never appears in an API response. It exists only at the internal boundary
+    between `CustomerRepository`, the queue/worker service and the bank-portal adapter.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: str
+    form_id: str
+    owner_id: str
+    full_name: str
+    nrc_number: str
+    date_of_birth: date
+    phone_number: str
+    address: str
+    branch: Branch
+    account_type: AccountType
+    initial_deposit: int
+
+
 def encrypt_customer_fields(fields: dict[str, Any]) -> dict[str, Any]:
     """Encrypt the sensitive values before insert; field names are bound as AAD."""
     cipher = get_cipher()
@@ -244,6 +266,59 @@ class CustomerRepository:
                 {**document, "_id": result.inserted_id}, viewer, reveal=True
             )
         raise RuntimeError("could not allocate a customer id")
+
+    def _to_approved(self, document: dict) -> ApprovedCustomer:
+        decrypted = _decrypt(document)
+        fields = CustomerFields.model_validate(
+            {
+                key: decrypted[key]
+                for key in CustomerFields.model_fields
+                if key in decrypted
+            }
+        )
+        return ApprovedCustomer(
+            customer_id=decrypted["customer_id"],
+            form_id=decrypted["form_id"],
+            owner_id=decrypted["created_by"],
+            full_name=fields.full_name,
+            nrc_number=fields.nrc_number,
+            date_of_birth=fields.date_of_birth,
+            phone_number=fields.phone_number,
+            address=fields.address,
+            branch=fields.branch,
+            account_type=fields.account_type,
+            initial_deposit=fields.initial_deposit,
+        )
+
+    async def list_approved_for_rpa(self, *, limit: int = 1000) -> list[ApprovedCustomer]:
+        """Live approved records, decrypted for the internal RPA worker only.
+
+        Drafts and rejected records are excluded in the query, so a caller can never see
+        unverified data through this method (A8, D42).
+        """
+        cursor = (
+            self._collection.find(
+                {
+                    "deleted_at": None,
+                    "status": RecordStatus.APPROVED.value,
+                }
+            )
+            .sort("created_at", 1)
+            .limit(limit)
+        )
+        documents = await cursor.to_list(length=limit)
+        return [self._to_approved(document) for document in documents]
+
+    async def get_approved_for_rpa(self, customer_id: str) -> ApprovedCustomer | None:
+        """Return one live approved record for execution; draft/rejected/deleted = None."""
+        document = await self._collection.find_one(
+            {
+                "customer_id": customer_id,
+                "deleted_at": None,
+                "status": RecordStatus.APPROVED.value,
+            }
+        )
+        return None if document is None else self._to_approved(document)
 
     async def count(self, viewer: UserPublic, *, status: RecordStatus | None = None) -> int:
         query = self._scope(viewer)

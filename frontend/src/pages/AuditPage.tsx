@@ -54,7 +54,7 @@ export function AuditPage() {
             <h1>Audit trail</h1>
             <span className="scope-badge admin">Read-only</span>
           </div>
-          <p>Every sign-in, upload, extraction, account change and deletion, newest first. Entries are never edited.</p>
+          <p>Every sign-in, upload, extraction, RPA run, account change and deletion, newest first. Entries are never edited.</p>
         </div>
       </div>
 

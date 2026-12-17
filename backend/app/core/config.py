@@ -74,6 +74,12 @@ class Settings(BaseSettings):
     def use_s3_storage(self) -> bool:
         return self.storage_backend.strip().lower() == "s3"
 
+    # RPA worker (Phase 9, D42). Attempt rows are immutable; a retry appends the next
+    # attempt after the backoff. Credentials/URLs for the banking portal live only in
+    # the RPA worker environment and are never part of the backend settings.
+    rpa_max_attempts: int = 3
+    rpa_retry_backoff_seconds: int = 300
+
     # Local extraction engine (Phase 7, D39/D40). Empty means `<repo>/ai-engine`, resolved
     # relative to this backend package so no build step is needed.
     ai_engine_dir: str = ""

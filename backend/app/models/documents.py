@@ -159,6 +159,10 @@ class RpaLog(DocumentMeta):
 
     customer_id: BusinessId
     form_id: BusinessId
+    # Denormalised from the approved customer so a General User can see only their own
+    # RPA attempts without decrypting customer records (D11, D42). Optional for documents
+    # written before Phase 9.
+    owner_id: ObjectIdStr | None = None
     status: RpaStatus = RpaStatus.QUEUED
     attempt: int = Field(default=1, ge=1)
     message: str | None = Field(default=None, max_length=1000)

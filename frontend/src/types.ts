@@ -15,6 +15,7 @@ export type AuditAction =
   | 'delete'
   | 'user_manage'
   | 'export'
+  | 'rpa'
 
 export const BRANCHES: Branch[] = ['Meiktila', 'Mandalay', 'Yangon', 'Naypyidaw']
 
@@ -217,4 +218,37 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   delete: 'Delete',
   user_manage: 'Account',
   export: 'Export',
+  rpa: 'RPA',
+}
+
+export type RpaStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+
+export type RpaLog = {
+  id: string
+  customer_id: string
+  form_id: string
+  owner_id: string | null
+  status: RpaStatus
+  attempt: number
+  message: string | null
+  started_at: string | null
+  finished_at: string | null
+  created_at: string
+}
+
+export type RpaSummary = {
+  scope: Role
+  total: number
+  queued: number
+  running: number
+  succeeded: number
+  failed: number
+  success_rate: number | null
+}
+
+export type RpaSyncResult = {
+  scanned: number
+  queued: number
+  retries: number
+  skipped: number
 }

@@ -22,13 +22,20 @@ from app.models.enums import (
     Branch,
     PipelineStage,
     RecordStatus,
+    RpaStatus,
     StageState,
     UserRole,
 )
 from app.services.audit import AuditEvent
-from app.services.customers import CustomerExistsError, CustomerRow, new_customer_id
+from app.services.customers import (
+    ApprovedCustomer,
+    CustomerExistsError,
+    CustomerRow,
+    new_customer_id,
+)
 from app.services.extractions import ExtractionRow
 from app.services.forms import FormFile, FormRow
+from app.services.rpa_logs import RpaLogRow, RpaRepository
 from app.services.users import UserPublic, UserRecord, normalise_email
 from app.services.verifications import FieldChangeRow, VerificationRow
 
@@ -429,6 +436,48 @@ class FakeCustomerRepository:
         self.documents.append(document)
         return self._row(document, viewer, reveal=True)
 
+    @staticmethod
+    def _approved(document: dict) -> ApprovedCustomer:
+        from datetime import date
+
+        return ApprovedCustomer(
+            customer_id=document["customer_id"],
+            form_id=document["form_id"],
+            owner_id=document["created_by"],
+            full_name=document["full_name"],
+            nrc_number=document["nrc_number"],
+            date_of_birth=(
+                date.fromisoformat(document["date_of_birth"])
+                if isinstance(document["date_of_birth"], str)
+                else document["date_of_birth"]
+            ),
+            phone_number=document["phone_number"],
+            address=document["address"],
+            branch=Branch(document["branch"]),
+            account_type=AccountType(document["account_type"]),
+            initial_deposit=int(document["initial_deposit"]),
+        )
+
+    async def list_approved_for_rpa(self, *, limit: int = 1000) -> list[ApprovedCustomer]:
+        approved = [
+            document
+            for document in self.documents
+            if not document.get("deleted_at")
+            and document.get("status") == RecordStatus.APPROVED.value
+        ]
+        approved.sort(key=lambda document: document["created_at"])
+        return [self._approved(document) for document in approved[:limit]]
+
+    async def get_approved_for_rpa(self, customer_id: str) -> ApprovedCustomer | None:
+        for document in self.documents:
+            if (
+                document["customer_id"] == customer_id
+                and not document.get("deleted_at")
+                and document.get("status") == RecordStatus.APPROVED.value
+            ):
+                return self._approved(document)
+        return None
+
     async def count(
         self, viewer: UserPublic, *, status: RecordStatus | None = None
     ) -> int:
@@ -781,6 +830,183 @@ class FakeExtractionRepository:
             return None
         return max(candidates, key=lambda row: row.attempt)
 
+
+
+class FakeRpaRepository(RpaRepository):
+    """In-memory `rpa_logs` with the same guard and claim semantics as Mongo."""
+
+    def __init__(self) -> None:
+        self.rows: list[RpaLogRow] = []
+        self._raw: dict[str, dict[str, Any]] = {}
+
+    def _visible(self, viewer: UserPublic) -> list[dict[str, Any]]:
+        rows = [self._raw[row.id] for row in self.rows]
+        if viewer.is_admin:
+            return rows
+        return [row for row in rows if row.get("owner_id") == viewer.id]
+
+    async def list_logs(
+        self,
+        viewer: UserPublic,
+        *,
+        status: RpaStatus | None = None,
+        customer_id: str | None = None,
+        page: int = 1,
+        limit: int = 20,
+    ) -> tuple[list[RpaLogRow], int]:
+        rows = self._visible(viewer)
+        if status is not None:
+            rows = [row for row in rows if row["status"] == status.value]
+        if customer_id:
+            rows = [row for row in rows if row["customer_id"] == customer_id]
+        rows.sort(key=lambda row: row["created_at"], reverse=True)
+        window = rows[(page - 1) * limit : page * limit]
+        return [self._project(row) for row in window], len(rows)
+
+    @staticmethod
+    def _project(row: dict[str, Any]) -> RpaLogRow:
+        return RpaLogRow(
+            id=row["id"],
+            customer_id=row["customer_id"],
+            form_id=row["form_id"],
+            owner_id=row.get("owner_id"),
+            status=RpaStatus(row["status"]),
+            attempt=int(row.get("attempt", 1)),
+            message=row.get("message"),
+            started_at=row.get("started_at"),
+            finished_at=row.get("finished_at"),
+            created_at=row["created_at"],
+        )
+
+    async def counts(self, viewer: UserPublic) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for row in self._visible(viewer):
+            counts[row["status"]] = counts.get(row["status"], 0) + 1
+        return counts
+
+    async def latest_for_customer(self, customer_id: str) -> RpaLogRow | None:
+        rows = [
+            row
+            for row in self.rows
+            if row.customer_id == customer_id
+        ]
+        return max(rows, key=lambda row: row.attempt) if rows else None
+
+    async def latest_for_customers(
+        self, customer_ids: list[str]
+    ) -> dict[str, RpaLogRow]:
+        wanted = set(customer_ids)
+        latest: dict[str, RpaLogRow] = {}
+        for row in self.rows:
+            if row.customer_id not in wanted:
+                continue
+            current = latest.get(row.customer_id)
+            if current is None or row.attempt > current.attempt:
+                latest[row.customer_id] = row
+        return latest
+
+    async def enqueue(
+        self,
+        *,
+        customer_id: str,
+        form_id: str,
+        owner_id: str | None,
+        attempt: int = 1,
+    ) -> RpaLogRow | None:
+        if any(
+            row.customer_id == customer_id and row.attempt == attempt
+            for row in self.rows
+        ):
+            return None
+        now = datetime.now(UTC)
+        row_id = next_id()
+        row = RpaLogRow(
+            id=row_id,
+            customer_id=customer_id,
+            form_id=form_id,
+            owner_id=owner_id,
+            status=RpaStatus.QUEUED,
+            attempt=attempt,
+            created_at=now,
+        )
+        self.rows.append(row)
+        self._raw[row_id] = {
+            **row.model_dump(mode="json"),
+            "created_at": now,
+            "updated_at": now,
+            "deleted_at": None,
+        }
+        return row
+
+    async def claim_next(self) -> RpaLogRow | None:
+        queued = [
+            row
+            for row in self.rows
+            if row.status is RpaStatus.QUEUED
+        ]
+        if not queued:
+            return None
+        queued.sort(key=lambda row: (row.created_at, row.attempt))
+        chosen = queued[0]
+        now = datetime.now(UTC)
+        updated = chosen.model_copy(
+            update={"status": RpaStatus.RUNNING, "started_at": now, "message": None}
+        )
+        self._replace(updated, updated_at=now)
+        return updated
+
+    async def recover_stale_running(
+        self, older_than: datetime, *, message: str = "Worker stopped before finishing"
+    ) -> int:
+        now = datetime.now(UTC)
+        recovered = 0
+        for row in list(self.rows):
+            if (
+                row.status is RpaStatus.RUNNING
+                and row.started_at is not None
+                and row.started_at < older_than
+            ):
+                updated = row.model_copy(
+                    update={
+                        "status": RpaStatus.FAILED,
+                        "message": message,
+                        "finished_at": now,
+                    }
+                )
+                self._replace(updated, updated_at=now)
+                recovered += 1
+        return recovered
+
+    async def finish(
+        self, log_id: str, status: RpaStatus, message: str | None = None
+    ) -> RpaLogRow | None:
+        for row in self.rows:
+            if row.id == log_id:
+                now = datetime.now(UTC)
+                updated = row.model_copy(
+                    update={
+                        "status": status,
+                        "message": None if message is None else message[:1000],
+                        "finished_at": now,
+                    }
+                )
+                self._replace(updated, updated_at=now)
+                return updated
+        return None
+
+    def _replace(self, updated: RpaLogRow, *, updated_at: datetime) -> None:
+        for index, row in enumerate(self.rows):
+            if row.id == updated.id:
+                self.rows[index] = updated
+                break
+        self._raw[updated.id] = {
+            **updated.model_dump(mode="json"),
+            "created_at": updated.created_at,
+            "started_at": updated.started_at,
+            "finished_at": updated.finished_at,
+            "updated_at": updated_at,
+            "deleted_at": None,
+        }
 
 
 class FakeVerificationRepository:

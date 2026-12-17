@@ -30,3 +30,8 @@ Thumbs.db
 uploads/
 backend/var/
 *.log
+
+# RPA worker local config and browser artifacts
+rpa/selectors.json
+rpa/screenshots/
+rpa/traces/

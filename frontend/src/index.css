@@ -1997,3 +1997,51 @@ a {
     padding: 10px;
   }
 }
+
+/* ------------------------------------------------------------------ RPA */
+.rpa-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rpa-pill.queued {
+  color: #a86a06;
+  background: #fdf3e0;
+}
+
+.rpa-pill.running {
+  color: #6b3fa0;
+  background: #f1e9fb;
+}
+
+.rpa-pill.succeeded {
+  color: #13795b;
+  background: #e4f7ef;
+}
+
+.rpa-pill.failed {
+  color: #b03a2e;
+  background: #fdeceb;
+}
+
+.rpa-card-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.action-pill.rpa {
+  color: #6b3fa0;
+  background: #f1e9fb;
+}
+
+.action-pill.export {
+  color: #0758b3;
+  background: #e6f1fe;
+}

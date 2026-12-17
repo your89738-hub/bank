@@ -4,6 +4,7 @@ import { AuditPage } from './pages/AuditPage'
 import { CustomersPage } from './pages/CustomersPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
+import { RpaPage } from './pages/RpaPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { UploadsPage } from './pages/UploadsPage'
 import { UsersPage } from './pages/UsersPage'
@@ -53,6 +54,8 @@ function Screen() {
     page = <UploadsPage user={user} />
   } else if (route.startsWith('/customers')) {
     page = <CustomersPage user={user} />
+  } else if (route.startsWith('/rpa')) {
+    page = <RpaPage user={user} />
   } else if (route.startsWith('/users')) {
     page = <UsersPage currentUser={user} />
   } else if (route.startsWith('/audit')) {

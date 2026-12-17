@@ -12,6 +12,10 @@ import type {
   Page,
   RecordStatus,
   Role,
+  RpaLog,
+  RpaStatus,
+  RpaSummary,
+  RpaSyncResult,
   TokenResult,
   User,
   VerificationFields,
@@ -326,5 +330,27 @@ export const api = {
         action: query.action || undefined,
       }),
     )
+  },
+
+  rpaLogs(query: {
+    status?: RpaStatus | ''
+    customer_id?: string
+    page?: number
+    limit?: number
+  }): Promise<Page<RpaLog>> {
+    return request(
+      withQuery('/api/rpa/logs', {
+        ...query,
+        status: query.status || undefined,
+      }),
+    )
+  },
+
+  rpaSummary(): Promise<RpaSummary> {
+    return request('/api/rpa/summary')
+  },
+
+  syncRpa(): Promise<RpaSyncResult> {
+    return request('/api/rpa/sync', { method: 'POST' })
   },
 }

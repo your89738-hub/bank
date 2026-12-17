@@ -69,6 +69,7 @@ class AuditAction(StrEnum):
     DELETE = "delete"
     USER_MANAGE = "user_manage"
     EXPORT = "export"
+    RPA = "rpa"
 
 
 class IssueSeverity(StrEnum):

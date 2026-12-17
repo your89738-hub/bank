@@ -1,0 +1,22 @@
+{
+  "login_url": "https://bank-portal.example/login",
+  "username_selector": "#username",
+  "password_selector": "#password",
+  "login_submit_selector": "button[type=submit]",
+  "logged_in_selector": "nav.main-nav",
+  "submit_url": "https://bank-portal.example/accounts/new",
+  "fields": {
+    "full_name": { "selector": "#fullName", "action": "fill" },
+    "nrc_number": { "selector": "#nrcNumber", "action": "fill" },
+    "date_of_birth": { "selector": "#dateOfBirth", "action": "fill", "date_format": "dmy" },
+    "phone_number": { "selector": "#phoneNumber", "action": "fill" },
+    "address": { "selector": "#address", "action": "fill" },
+    "branch": { "selector": "#branch", "action": "select" },
+    "account_type": { "selector": "#accountType", "action": "select" },
+    "initial_deposit": { "selector": "#initialDeposit", "action": "fill" }
+  },
+  "save_selector": "#saveAccount",
+  "success_selector": ".toast-success",
+  "timeout_ms": 15000,
+  "headless": true
+}
