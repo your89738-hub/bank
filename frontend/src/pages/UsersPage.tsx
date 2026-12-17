@@ -3,11 +3,13 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api } from '../api'
 import { KeyIcon, PencilIcon, PlusIcon, SearchIcon, TrashIcon } from '../components/icons'
 import {
+  ConfirmDialog,
   EmptyState,
   LoadingRows,
   Modal,
   Notice,
   Pager,
+  PasswordField,
   RolePill,
 } from '../components/ui'
 import {
@@ -58,6 +60,8 @@ export function UsersPage({ currentUser }: UsersPageProps) {
   const [resetting, setResetting] = useState<User | null>(null)
   const [newPassword, setNewPassword] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
+  const [closingAccount, setClosingAccount] = useState<User | null>(null)
+  const [closingPending, setClosingPending] = useState(false)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
@@ -118,6 +122,10 @@ export function UsersPage({ currentUser }: UsersPageProps) {
   const save = async (event: FormEvent) => {
     event.preventDefault()
     setFormError(null)
+    if (draft.role === 'user' && draft.branch === '') {
+      setFormError('Choose a branch for this General User.')
+      return
+    }
     setSaving(true)
     try {
       if (creating) {
@@ -167,16 +175,18 @@ export function UsersPage({ currentUser }: UsersPageProps) {
   }
 
   const closeAccount = async (account: User) => {
-    if (!window.confirm(`Close the account ${account.email}? The record is kept for audit.`)) {
-      return
-    }
     setError(null)
+    setClosingPending(true)
     try {
       await api.deleteUser(account.id)
       setNotice(`Account ${account.email} closed.`)
+      setClosingAccount(null)
       await load()
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not close the account.')
+      setClosingAccount(null)
+    } finally {
+      setClosingPending(false)
     }
   }
 
@@ -232,6 +242,19 @@ export function UsersPage({ currentUser }: UsersPageProps) {
             <option value="admin">Administrators</option>
             <option value="user">General Users</option>
           </select>
+
+          {(debouncedSearch !== '' || role !== '') && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm clear-filters"
+              onClick={() => {
+                setSearch('')
+                setRole('')
+              }}
+            >
+              Clear filters
+            </button>
+          )}
         </div>
 
         <div className="table-wrap">
@@ -266,33 +289,44 @@ export function UsersPage({ currentUser }: UsersPageProps) {
                         {account.is_active ? 'Active' : 'Closed'}
                       </span>
                     </td>
-                    <td className="row-actions">
-                      <button
-                        className="icon-action"
-                        title="Edit account"
-                        onClick={() => openEdit(account)}
-                      >
-                        <PencilIcon />
-                      </button>
-                      <button
-                        className="icon-action"
-                        title="Reset password"
-                        onClick={() => {
-                          setFormError(null)
-                          setNewPassword('')
-                          setResetting(account)
-                        }}
-                      >
-                        <KeyIcon />
-                      </button>
-                      <button
-                        className="icon-action danger"
-                        title="Close account"
-                        disabled={account.id === currentUser.id}
-                        onClick={() => void closeAccount(account)}
-                      >
-                        <TrashIcon />
-                      </button>
+                    <td className="cell-action">
+                      <div className="row-actions">
+                        <button
+                          type="button"
+                          className="icon-action"
+                          title="Edit account"
+                          aria-label={`Edit ${account.full_name}`}
+                          onClick={() => openEdit(account)}
+                        >
+                          <PencilIcon />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-action"
+                          title="Reset password"
+                          aria-label={`Reset password for ${account.full_name}`}
+                          onClick={() => {
+                            setFormError(null)
+                            setNewPassword('')
+                            setResetting(account)
+                          }}
+                        >
+                          <KeyIcon />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-action danger"
+                          title="Close account"
+                          aria-label={`Close account for ${account.full_name}`}
+                          disabled={account.id === currentUser.id}
+                          onClick={() => {
+                            setError(null)
+                            setClosingAccount(account)
+                          }}
+                        >
+                          <TrashIcon />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -397,18 +431,15 @@ export function UsersPage({ currentUser }: UsersPageProps) {
             )}
 
             {creating && (
-              <label className="field">
-                <span>Initial password</span>
-                <input
-                  type="password"
-                  value={draft.password}
-                  onChange={(event) => setDraft({ ...draft, password: event.target.value })}
-                  minLength={12}
-                  autoComplete="new-password"
-                  required
-                />
-                <small>At least 12 characters, with letters and digits.</small>
-              </label>
+              <PasswordField
+                label="Initial password"
+                value={draft.password}
+                onChange={(value) => setDraft({ ...draft, password: value })}
+                minLength={12}
+                autoComplete="new-password"
+                required
+                hint="At least 12 characters, with letters and digits."
+              />
             )}
 
             {!creating && (
@@ -448,23 +479,32 @@ export function UsersPage({ currentUser }: UsersPageProps) {
                 {formError}
               </Notice>
             )}
-            <label className="field">
-              <span>New password</span>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-                minLength={12}
-                autoComplete="new-password"
-                required
-              />
-              <small>At least 12 characters, with letters and digits.</small>
-            </label>
+            <PasswordField
+              label="New password"
+              value={newPassword}
+              onChange={setNewPassword}
+              minLength={12}
+              autoComplete="new-password"
+              required
+              hint="At least 12 characters, with letters and digits."
+            />
             <p className="field-hint">
               The account’s existing sessions stop working as soon as the password changes.
             </p>
           </form>
         </Modal>
+      )}
+
+      {closingAccount && (
+        <ConfirmDialog
+          title="Close account"
+          message={`Close the account ${closingAccount.email}? The person will no longer be able to sign in. The record is kept for audit.`}
+          confirmLabel="Close account"
+          pendingLabel="Closing…"
+          pending={closingPending}
+          onConfirm={() => void closeAccount(closingAccount)}
+          onCancel={() => setClosingAccount(null)}
+        />
       )}
     </>
   )

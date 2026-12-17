@@ -6,6 +6,7 @@ import {
   BuildingIcon,
   CalendarIcon,
   ClockIcon,
+  CloudUploadIcon,
   PeopleIcon,
   UserIcon,
 } from '../components/icons'
@@ -26,7 +27,7 @@ const WORKFLOW = [
   { title: 'Validate', hint: 'Format checks' },
   { title: 'Staff review', hint: 'Human check' },
   { title: 'Approval', hint: 'Record saved' },
-  { title: 'RPA entry', hint: 'Sandbox' },
+  { title: 'RPA entry', hint: 'Approved only' },
 ]
 
 type DashboardProps = {
@@ -116,6 +117,9 @@ export function DashboardPage({ user, onNavigate }: DashboardProps) {
               : 'Your own customer records and processing status.'}
           </p>
         </div>
+        <button type="button" className="btn btn-primary" onClick={() => onNavigate('/forms')}>
+          <CloudUploadIcon size={16} /> Upload a form
+        </button>
       </div>
 
       {error && (
@@ -124,13 +128,19 @@ export function DashboardPage({ user, onNavigate }: DashboardProps) {
         </Notice>
       )}
 
-      <section className="stat-grid">
+      <section className="stat-grid" aria-busy={summary === null}>
         {cards.map((card) => (
           <div className="stat-card" key={card.label}>
-            <span className={`stat-icon ${card.tone}`}>{card.icon}</span>
-            <div>
+            <span className={`stat-icon ${card.tone}`} aria-hidden="true">
+              {card.icon}
+            </span>
+            <div className="stat-copy">
               <span className="stat-label">{card.label}</span>
-              <strong>{card.value.toLocaleString('en-US')}</strong>
+              {summary === null ? (
+                <span className="skeleton stat-skeleton" aria-hidden="true" />
+              ) : (
+                <strong>{card.value.toLocaleString('en-US')}</strong>
+              )}
               <small>{card.hint}</small>
             </div>
           </div>
@@ -158,12 +168,12 @@ export function DashboardPage({ user, onNavigate }: DashboardProps) {
                     <td>{row.branch}</td>
                     <td>{row.count.toLocaleString('en-US')}</td>
                     <td>
-                      <div className="progress">
-                        <div
-                          className="progress-bar"
-                          style={{ width: `${Math.round((row.count / largestBranch) * 100)}%` }}
-                        />
-                      </div>
+                      <progress
+                        className="progress"
+                        max={largestBranch}
+                        value={row.count}
+                        aria-label={`${row.branch}: ${row.count} customer${row.count === 1 ? '' : 's'}`}
+                      />
                     </td>
                   </tr>
                 ))}

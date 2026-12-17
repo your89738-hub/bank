@@ -129,6 +129,20 @@ export function CustomersPage({ user }: CustomersPageProps) {
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
           </select>
+
+          {hasFilters && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm clear-filters"
+              onClick={() => {
+                setSearch('')
+                setBranch('')
+                setStatus('')
+              }}
+            >
+              Clear filters
+            </button>
+          )}
         </div>
 
         <div className="table-wrap">

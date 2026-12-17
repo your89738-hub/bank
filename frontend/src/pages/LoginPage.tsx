@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
 
 import { ApiError } from '../api'
-import { CheckIcon } from '../components/icons'
-import { Notice } from '../components/ui'
+import { CheckIcon, ShieldIcon } from '../components/icons'
+import { Notice, PasswordField, Spinner } from '../components/ui'
 
 type LoginPageProps = {
   onSignIn: (email: string, password: string) => Promise<void>
@@ -32,14 +32,14 @@ export function LoginPage({ onSignIn }: LoginPageProps) {
           ? cause.message
           : 'Sign in failed. Please try again.',
       )
-    } finally {
       setPending(false)
     }
   }
 
   return (
     <div className="login-shell">
-      <section className="login-brand">
+      <section className="login-brand" aria-label="About OpenFlow AI">
+        <div className="login-brand-glow" aria-hidden="true" />
         <div className="login-brand-inner">
           <span className="brand-mark">
             <svg width="56" height="56" viewBox="0 0 48 48" fill="none" aria-hidden="true">
@@ -83,8 +83,11 @@ export function LoginPage({ onSignIn }: LoginPageProps) {
       </section>
 
       <section className="login-panel">
-        <form className="login-card" onSubmit={submit}>
-          <h2>Sign in</h2>
+        <form className="login-card" onSubmit={submit} aria-busy={pending}>
+          <span className="login-card-badge">
+            <ShieldIcon size={14} /> Secure sign in
+          </span>
+          <h2>Welcome back</h2>
           <p className="login-sub">
             Use the account your administrator created. There is no self-registration.
           </p>
@@ -103,23 +106,24 @@ export function LoginPage({ onSignIn }: LoginPageProps) {
               onChange={(event) => setEmail(event.target.value)}
               autoComplete="username"
               placeholder="you@bank.example"
+              autoFocus
+              disabled={pending}
               required
             />
           </label>
 
-          <label className="field">
-            <span>Password</span>
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete="current-password"
-              placeholder="At least 12 characters"
-              required
-            />
-          </label>
+          <PasswordField
+            label="Password"
+            value={password}
+            onChange={setPassword}
+            autoComplete="current-password"
+            placeholder="At least 12 characters"
+            disabled={pending}
+            required
+          />
 
           <button className="btn btn-primary btn-block" type="submit" disabled={pending}>
+            {pending && <Spinner label="Signing in" />}
             {pending ? 'Signing in…' : 'Sign in'}
           </button>
 

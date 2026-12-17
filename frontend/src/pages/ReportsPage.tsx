@@ -75,6 +75,12 @@ function cellText(value: string | number | null): string {
   return String(value)
 }
 
+function needsDateRange(kind: ReportKind): boolean {
+  return (
+    kind === 'user_activity' || kind === 'extraction_accuracy' || kind === 'rpa_success'
+  )
+}
+
 function SectionTable({ section }: { section: ReportSection }) {
   return (
     <div className="report-section">
@@ -150,6 +156,12 @@ export function ReportsPage() {
 
   const load = useCallback(async () => {
     setError(null)
+    if (needsDateRange(kind) && period.start > period.end) {
+      setReport(null)
+      setLoading(false)
+      setError('The start date must be on or before the end date.')
+      return
+    }
     setLoading(true)
     try {
       setReport(await api.report(kind, query))
@@ -212,6 +224,7 @@ export function ReportsPage() {
         </div>
         <div className="report-actions">
           <button
+            type="button"
             className="btn btn-ghost"
             onClick={() => void download('xlsx')}
             disabled={exporting !== null || loading || report === null}
@@ -219,6 +232,7 @@ export function ReportsPage() {
             {exporting === 'xlsx' ? 'Exporting…' : 'Export Excel'}
           </button>
           <button
+            type="button"
             className="btn btn-primary"
             onClick={() => void download('pdf')}
             disabled={exporting !== null || loading || report === null}
@@ -239,12 +253,12 @@ export function ReportsPage() {
         </Notice>
       )}
 
-      <div className="report-tabs" role="tablist" aria-label="Report type">
+      <div className="report-tabs" role="group" aria-label="Report type">
         {KINDS.map((item) => (
           <button
+            type="button"
             key={item.kind}
-            role="tab"
-            aria-selected={kind === item.kind}
+            aria-pressed={kind === item.kind}
             className={`report-tab${kind === item.kind ? ' active' : ''}`}
             onClick={() => {
               setKind(item.kind)
@@ -282,7 +296,7 @@ export function ReportsPage() {
               />
             </label>
           )}
-          {kind !== 'daily_processing' && kind !== 'monthly_processing' && (
+          {needsDateRange(kind) && (
             <>
               <label className="field">
                 <span>Start date</span>
@@ -302,7 +316,12 @@ export function ReportsPage() {
               </label>
             </>
           )}
-          <button className="btn btn-ghost" onClick={() => void load()} disabled={loading}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => void load()}
+            disabled={loading}
+          >
             Refresh
           </button>
         </div>

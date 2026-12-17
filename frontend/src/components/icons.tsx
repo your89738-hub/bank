@@ -244,3 +244,12 @@ export function CloudUploadIcon({ size = 20, className }: IconProps) {
     </svg>
   )
 }
+
+export function InboxIcon({ size = 20, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5z" />
+      <path d="M4 14h4l1.5 2.5h5L16 14h4" />
+    </svg>
+  )
+}

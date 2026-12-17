@@ -30,6 +30,7 @@ export function CustomerDetail({
   const [record, setRecord] = useState<Customer | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [confirming, setConfirming] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -51,16 +52,15 @@ export function CustomerDetail({
   }, [customerId])
 
   const remove = async () => {
-    if (!window.confirm('Close this customer record? The record is kept for audit.')) {
-      return
-    }
     setDeleting(true)
+    setError(null)
     try {
       await api.deleteCustomer(customerId)
       onDeleted?.(customerId)
       onClose()
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not delete the record.')
+      setConfirming(false)
     } finally {
       setDeleting(false)
     }
@@ -73,22 +73,55 @@ export function CustomerDetail({
       onClose={onClose}
       wide
       footer={
-        <>
-          <button className="btn btn-ghost" onClick={onClose}>
-            Cancel
-          </button>
-          {canDelete && (
-            <button className="btn btn-danger" onClick={remove} disabled={deleting || !record}>
-              {deleting ? 'Closing…' : 'Close record'}
+        confirming ? (
+          <>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setConfirming(false)}
+              disabled={deleting}
+            >
+              Keep record
             </button>
-          )}
-        </>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => void remove()}
+              disabled={deleting}
+            >
+              {deleting ? 'Closing…' : 'Confirm close'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Close
+            </button>
+            {canDelete && (
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => setConfirming(true)}
+                disabled={!record}
+              >
+                Close record
+              </button>
+            )}
+          </>
+        )
       }
     >
       {error && (
         <Notice tone="error" onDismiss={() => setError(null)}>
           {error}
         </Notice>
+      )}
+
+      {confirming && (
+        <div className="confirm-banner" role="alert">
+          <strong>Close this customer record?</strong>
+          <span>The record is kept for audit and can no longer be edited.</span>
+        </div>
       )}
 
       {record && (

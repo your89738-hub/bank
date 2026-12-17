@@ -62,6 +62,7 @@ function FormPreview({
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [extraction, setExtraction] = useState<Extraction | null>(null)
   const [extractionLoading, setExtractionLoading] = useState(true)
   const [extracting, setExtracting] = useState(false)
@@ -137,16 +138,15 @@ function FormPreview({
   }
 
   const remove = async () => {
-    if (!window.confirm('Close this uploaded form? The image is kept for audit.')) {
-      return
-    }
     setDeleting(true)
+    setError(null)
     try {
       await api.deleteForm(row.form_id)
       onDeleted()
       onClose()
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not delete the form.')
+      setConfirming(false)
       setDeleting(false)
     }
   }
@@ -158,23 +158,56 @@ function FormPreview({
       onClose={onClose}
       wide
       footer={
-        <>
-          <button className="btn btn-ghost" onClick={onClose}>
-            Close
-          </button>
-          {canDelete && (
-            <button className="btn btn-danger" onClick={remove} disabled={deleting}>
-              <TrashIcon size={15} />
-              {deleting ? 'Closing…' : 'Close upload'}
+        confirming ? (
+          <>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setConfirming(false)}
+              disabled={deleting}
+            >
+              Keep upload
             </button>
-          )}
-        </>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => void remove()}
+              disabled={deleting}
+            >
+              {deleting ? 'Closing…' : 'Confirm close'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Close
+            </button>
+            {canDelete && (
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => setConfirming(true)}
+                disabled={deleting}
+              >
+                <TrashIcon size={15} />
+                Close upload
+              </button>
+            )}
+          </>
+        )
       }
     >
       {error && (
         <Notice tone="error" onDismiss={() => setError(null)}>
           {error}
         </Notice>
+      )}
+
+      {confirming && (
+        <div className="confirm-banner" role="alert">
+          <strong>Close this uploaded form?</strong>
+          <span>The image and extraction history are kept for audit.</span>
+        </div>
       )}
 
       <div className="form-preview-layout">
@@ -417,8 +450,16 @@ export function UploadsPage({ user }: UploadsPageProps) {
           role="button"
           tabIndex={0}
           aria-label="Upload a scanned form"
-          onClick={() => inputRef.current?.click()}
+          aria-disabled={uploading}
+          onClick={() => {
+            if (!uploading) {
+              inputRef.current?.click()
+            }
+          }}
           onKeyDown={(event) => {
+            if (uploading) {
+              return
+            }
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault()
               inputRef.current?.click()
@@ -499,6 +540,20 @@ export function UploadsPage({ user }: UploadsPageProps) {
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
           </select>
+
+          {(debouncedSearch !== '' || branch !== '' || status !== '') && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm clear-filters"
+              onClick={() => {
+                setSearch('')
+                setBranch('')
+                setStatus('')
+              }}
+            >
+              Clear filters
+            </button>
+          )}
         </div>
 
         <div className="table-wrap">

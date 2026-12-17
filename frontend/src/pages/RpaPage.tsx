@@ -89,11 +89,16 @@ export function RpaPage({ user }: RpaPageProps) {
           </div>
           <p>
             Banking-software submissions for approved records only. Every attempt is logged and
-            retried by the Phase 9 policy.
+            retried automatically by the queue policy.
           </p>
         </div>
         {user.role === 'admin' && (
-          <button className="btn btn-primary" onClick={() => void sync()} disabled={syncing}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void sync()}
+            disabled={syncing}
+          >
             {syncing ? 'Synchronising…' : 'Sync approved queue'}
           </button>
         )}
@@ -147,6 +152,15 @@ export function RpaPage({ user }: RpaPageProps) {
               </option>
             ))}
           </select>
+          {status !== '' && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm clear-filters"
+              onClick={() => setStatus('')}
+            >
+              Clear filter
+            </button>
+          )}
           <span className="toolbar-note">Approved records only</span>
         </div>
 

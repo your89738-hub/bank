@@ -62,6 +62,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<'approve' | 'reject' | null>(null)
+  const [confirmingReject, setConfirmingReject] = useState(false)
 
   const set = <K extends keyof DraftValues>(key: K, value: DraftValues[K]) => {
     setValues((current) => ({ ...current, [key]: value }))
@@ -122,9 +123,6 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
   }
 
   const reject = async () => {
-    if (!window.confirm('Reject this form? No customer record will be created.')) {
-      return
-    }
     setError(null)
     setPending('reject')
     try {
@@ -136,6 +134,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not reject the form.')
       setPending(null)
+      setConfirmingReject(false)
     }
   }
 
@@ -179,14 +178,15 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
       <div className="verify-fields">
         {FIELD_ORDER.map((field) => {
           const label = FIELD_LABELS[field]
+          const inputId = `verify-${row.form_id}-${field}`
           if (field === 'branch') {
             return (
               <div className="verify-field" key={field}>
-                <label>
+                <label htmlFor={inputId}>
                   {label}
                   <span className="verify-tag">Fixed from uploader profile</span>
                 </label>
-                <input type="text" value={row.branch} disabled readOnly />
+                <input id={inputId} type="text" value={row.branch} disabled readOnly />
               </div>
             )
           }
@@ -195,6 +195,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
           if (field === 'full_name') {
             input = (
               <input
+                id={inputId}
                 type="text"
                 value={values.full_name}
                 onChange={(event) => set('full_name', event.target.value)}
@@ -207,6 +208,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
             input = (
               <>
                 <input
+                  id={inputId}
                   type="text"
                   value={values.nrc_number}
                   onChange={(event) => set('nrc_number', event.target.value)}
@@ -226,6 +228,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
           } else if (field === 'date_of_birth') {
             input = (
               <input
+                id={inputId}
                 type="date"
                 value={values.date_of_birth}
                 onChange={(event) => set('date_of_birth', event.target.value)}
@@ -237,6 +240,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
           } else if (field === 'phone_number') {
             input = (
               <input
+                id={inputId}
                 type="tel"
                 value={values.phone_number}
                 onChange={(event) => set('phone_number', event.target.value)}
@@ -249,6 +253,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
           } else if (field === 'address') {
             input = (
               <textarea
+                id={inputId}
                 value={values.address}
                 onChange={(event) => set('address', event.target.value)}
                 rows={2}
@@ -260,6 +265,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
           } else if (field === 'account_type') {
             input = (
               <select
+                id={inputId}
                 value={values.account_type}
                 onChange={(event) =>
                   set('account_type', event.target.value as AccountType | '')
@@ -275,6 +281,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
           } else {
             input = (
               <input
+                id={inputId}
                 type="number"
                 min={0}
                 step={1}
@@ -294,7 +301,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
 
           return (
             <div className="verify-field" key={field}>
-              <label>
+              <label htmlFor={inputId}>
                 {label}
                 {fieldConfidence(field, extraction)}
               </label>
@@ -322,18 +329,48 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
         />
       </div>
 
+      {confirmingReject && (
+        <div className="confirm-banner" role="alert">
+          <strong>Reject this form?</strong>
+          <span>No customer record will be created. This cannot be undone.</span>
+        </div>
+      )}
+
       <div className="verify-actions">
-        <button
-          type="button"
-          className="btn btn-danger"
-          onClick={() => void reject()}
-          disabled={busy}
-        >
-          {pending === 'reject' ? 'Rejecting…' : 'Reject form'}
-        </button>
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          {pending === 'approve' ? 'Saving…' : 'Approve and save'}
-        </button>
+        {confirmingReject ? (
+          <>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setConfirmingReject(false)}
+              disabled={busy}
+            >
+              Keep form
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => void reject()}
+              disabled={busy}
+            >
+              {pending === 'reject' ? 'Rejecting…' : 'Confirm reject'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => setConfirmingReject(true)}
+              disabled={busy}
+            >
+              Reject form
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {pending === 'approve' ? 'Saving…' : 'Approve and save'}
+            </button>
+          </>
+        )}
       </div>
       <p className="extraction-note">
         Approving encrypts and saves the eight fields to Customers. RPA is not started.

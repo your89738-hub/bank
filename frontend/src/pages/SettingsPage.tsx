@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 
 import { ApiError, api } from '../api'
-import { Notice } from '../components/ui'
-import { formatDate } from '../format'
+import { CheckIcon } from '../components/icons'
+import { Notice, PasswordField, RolePill } from '../components/ui'
+import { formatDate, initials } from '../format'
 import type { User } from '../types'
 
 type SettingsPageProps = {
@@ -18,11 +19,23 @@ export function SettingsPage({ user, onToken }: SettingsPageProps) {
   const [notice, setNotice] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  const longEnough = newPassword.length >= 12
+  const hasLetters = /[A-Za-z]/.test(newPassword)
+  const hasDigits = /\d/.test(newPassword)
+  const passwordsMatch = confirmPassword !== '' && newPassword === confirmPassword
+  const newPasswordValid = longEnough && hasLetters && hasDigits
+  const canSubmit =
+    currentPassword !== '' && newPasswordValid && passwordsMatch && !saving
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setError(null)
     setNotice(null)
 
+    if (!newPasswordValid) {
+      setError('The new password must be at least 12 characters and include letters and digits.')
+      return
+    }
     if (newPassword !== confirmPassword) {
       setError('The new passwords do not match.')
       return
@@ -57,15 +70,15 @@ export function SettingsPage({ user, onToken }: SettingsPageProps) {
           <div className="panel-heading">
             <h2>Profile</h2>
           </div>
+          <div className="profile-header">
+            <span className="avatar avatar-lg">{initials(user.full_name)}</span>
+            <div className="profile-header-copy">
+              <strong>{user.full_name}</strong>
+              <span>{user.email}</span>
+            </div>
+            <RolePill role={user.role} />
+          </div>
           <dl className="profile-list">
-            <div>
-              <dt>Full name</dt>
-              <dd>{user.full_name}</dd>
-            </div>
-            <div>
-              <dt>Email</dt>
-              <dd>{user.email}</dd>
-            </div>
             <div>
               <dt>Role</dt>
               <dd>{user.role === 'admin' ? 'Administrator' : 'General User'}</dd>
@@ -80,7 +93,11 @@ export function SettingsPage({ user, onToken }: SettingsPageProps) {
             </div>
             <div>
               <dt>Status</dt>
-              <dd>{user.is_active ? 'Active' : 'Closed'}</dd>
+              <dd>
+                <span className={`state-pill ${user.is_active ? 'active' : 'closed'}`}>
+                  {user.is_active ? 'Active' : 'Closed'}
+                </span>
+              </dd>
             </div>
           </dl>
           <p className="field-hint">
@@ -105,41 +122,56 @@ export function SettingsPage({ user, onToken }: SettingsPageProps) {
           )}
 
           <form className="form-stack" onSubmit={submit}>
-            <label className="field">
-              <span>Current password</span>
-              <input
-                type="password"
-                value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
-                autoComplete="current-password"
-                required
-              />
-            </label>
-            <label className="field">
-              <span>New password</span>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-                autoComplete="new-password"
-                minLength={12}
-                required
-              />
-              <small>At least 12 characters, with letters and digits.</small>
-            </label>
-            <label className="field">
-              <span>Repeat new password</span>
-              <input
-                type="password"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                autoComplete="new-password"
-                minLength={12}
-                required
-              />
-            </label>
+            <PasswordField
+              label="Current password"
+              value={currentPassword}
+              onChange={setCurrentPassword}
+              autoComplete="current-password"
+              required
+            />
 
-            <button className="btn btn-primary" type="submit" disabled={saving}>
+            <PasswordField
+              label="New password"
+              value={newPassword}
+              onChange={setNewPassword}
+              autoComplete="new-password"
+              minLength={12}
+              required
+              hint={
+                <ul className="requirements" aria-label="Password requirements">
+                  <li className={longEnough ? 'met' : undefined}>
+                    <span className="req-mark" aria-hidden="true">
+                      {longEnough && <CheckIcon size={12} />}
+                    </span>
+                    At least 12 characters
+                  </li>
+                  <li className={hasLetters && hasDigits ? 'met' : undefined}>
+                    <span className="req-mark" aria-hidden="true">
+                      {hasLetters && hasDigits && <CheckIcon size={12} />}
+                    </span>
+                    Includes both letters and digits
+                  </li>
+                </ul>
+              }
+            />
+
+            <PasswordField
+              label="Repeat new password"
+              value={confirmPassword}
+              onChange={setConfirmPassword}
+              autoComplete="new-password"
+              minLength={12}
+              required
+              hint={
+                confirmPassword !== '' ? (
+                  <span className={passwordsMatch ? 'match-note ok' : 'match-note error'}>
+                    {passwordsMatch ? 'Passwords match.' : 'Passwords do not match yet.'}
+                  </span>
+                ) : undefined
+              }
+            />
+
+            <button className="btn btn-primary" type="submit" disabled={!canSubmit}>
               {saving ? 'Saving…' : 'Change password'}
             </button>
           </form>

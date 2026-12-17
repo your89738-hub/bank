@@ -79,6 +79,15 @@ export function AuditPage() {
               </option>
             ))}
           </select>
+          {action !== '' && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm clear-filters"
+              onClick={() => setAction('')}
+            >
+              Clear filter
+            </button>
+          )}
           <span className="toolbar-note">Append-only · administrator only</span>
         </div>
 
