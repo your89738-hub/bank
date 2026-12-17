@@ -216,6 +216,9 @@ Production env template: `.env.production.example`; the production stack also ne
 # tests (no network; the database is stubbed)
 ..\.venv\Scripts\python.exe -m pytest
 
+# full API journey end to end against in-memory fakes (no Atlas or Docker)
+..\.venv\Scripts\python.exe -m pytest tests\test_e2e_api.py
+
 # lint
 ..\.venv\Scripts\ruff.exe check .
 

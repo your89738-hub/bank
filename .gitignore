@@ -31,6 +31,11 @@ uploads/
 backend/var/
 *.log
 
+# Playwright UI E2E artifacts
+frontend/playwright-report/
+frontend/test-results/
+frontend/blob-report/
+
 # RPA worker local config and browser artifacts
 rpa/selectors.json
 rpa/screenshots/

@@ -1,0 +1,531 @@
+/**
+ * Browser-level fake of the OpenFlow API for UI E2E.
+ *
+ * Every response mirrors the shapes in `src/types.ts`, so the React app is exercised
+ * unmodified: the real fetch wrapper, token handling, error paths and page state all run.
+ * The fake keeps just enough state (forms, extractions, customers) for a full journey.
+ */
+
+import { Buffer } from 'node:buffer'
+
+import type { Page, Route } from '@playwright/test'
+
+import type {
+  Customer,
+  DashboardSummary,
+  ExtractedFieldValues,
+  Extraction,
+  FormRow,
+  Page as PageResult,
+  ReportKind,
+  ReportResult,
+  User,
+  VerificationFields,
+} from '../src/types'
+
+export const TOKEN = 'e2e-session-token'
+export const PASSWORD = 'openflow-2026-secret'
+export const FORM_ID = 'FRM-2026-ABC123'
+export const CUSTOMER_ID = 'CUS-000001'
+
+const CREATED_AT = '2026-12-17T06:30:00Z'
+const BRANCHES = ['Meiktila', 'Mandalay', 'Yangon', 'Naypyidaw'] as const
+
+/** A real 1x1 PNG, so the preview `<img>` actually decodes. */
+export const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=',
+  'base64',
+)
+
+export const ADMIN: User = {
+  id: '507f1f77bcf86cd799439012',
+  email: 'admin@example.com',
+  full_name: 'U Admin',
+  role: 'admin',
+  branch: null,
+  is_active: true,
+  created_at: '2026-01-05T02:00:00Z',
+}
+
+export const CLERK: User = {
+  id: '507f1f77bcf86cd799439011',
+  email: 'clerk@example.com',
+  full_name: 'Daw Hla',
+  role: 'user',
+  branch: 'Meiktila',
+  is_active: true,
+  created_at: '2026-01-06T02:00:00Z',
+}
+
+const REPORT_TITLES: Record<ReportKind, string> = {
+  daily_processing: 'Daily Processing Report',
+  monthly_processing: 'Monthly Processing Report',
+  user_activity: 'User Activity Report',
+  extraction_accuracy: 'Extraction Accuracy Report',
+  rpa_success: 'RPA Success & Failure Report',
+}
+
+const EXTRACTION_FIELDS: ExtractedFieldValues = {
+  full_name: 'Aung Aung',
+  nrc_number: '12/ABC(N)123456',
+  date_of_birth: '1990-05-04',
+  phone_number: '09771234567',
+  address: 'No. 12, Meiktila',
+  branch: 'Meiktila',
+  account_type: 'Savings',
+  initial_deposit: 50_000,
+}
+
+type VerificationBody = {
+  decision: 'approve' | 'reject'
+  fields?: VerificationFields
+  note?: string
+}
+
+export type MockState = {
+  user: User
+  forms: FormRow[]
+  customers: Customer[]
+  extractions: Map<string, Extraction>
+  loginAttempts: number
+  verificationBodies: VerificationBody[]
+  reportQueries: Array<{ kind: string; params: Record<string, string> }>
+  exports: string[]
+}
+
+export type MockOptions = {
+  user?: User
+  forms?: FormRow[]
+  customers?: Customer[]
+}
+
+function makeFormRow(
+  status: FormRow['status'] = 'draft',
+  filename = 'account-opening.png',
+): FormRow {
+  return {
+    id: '507f1f77bcf86cd799439021',
+    form_id: FORM_ID,
+    branch: 'Meiktila',
+    original_filename: filename,
+    content_type: 'image/png',
+    size_bytes: PNG.length,
+    status,
+    owner_id: CLERK.id,
+    owner_name: CLERK.full_name,
+    created_at: CREATED_AT,
+    duplicate: false,
+  }
+}
+
+function makeExtraction(formId: string, attempt = 1): Extraction {
+  return {
+    id: '507f1f77bcf86cd799439031',
+    form_id: formId,
+    fields: { ...EXTRACTION_FIELDS },
+    confidence: {
+      full_name: 0.94,
+      nrc_number: 0.92,
+      date_of_birth: 0.95,
+      phone_number: 0.9,
+      address: 0.88,
+      branch: null,
+      account_type: 0.96,
+      initial_deposit: 0.93,
+    },
+    nrc_digits: { township: '12', serial: '123456' },
+    warnings: [],
+    validation: { passed: true, issues: [], missing_fields: [] },
+    template_version: 'v1-provisional',
+    engine_version: 'openflow-ai-0.6.0',
+    attempt,
+    image: {},
+    field_boxes: {},
+    timings_ms: { preprocess: 12.5, extract: 20, total: 32.5 },
+    created_at: CREATED_AT,
+  }
+}
+
+function makeCustomer(fields: VerificationFields, createdBy: string): Customer {
+  return {
+    id: '507f1f77bcf86cd799439041',
+    customer_id: CUSTOMER_ID,
+    form_id: FORM_ID,
+    full_name: fields.full_name,
+    nrc_number: fields.nrc_number,
+    date_of_birth: fields.date_of_birth,
+    phone_number: fields.phone_number,
+    address: fields.address,
+    branch: fields.branch,
+    account_type: fields.account_type,
+    initial_deposit: fields.initial_deposit,
+    status: 'approved',
+    created_by: createdBy,
+    created_at: CREATED_AT,
+    masked: false,
+  }
+}
+
+function json(route: Route, body: unknown, status = 200): Promise<void> {
+  return route.fulfill({
+    status,
+    contentType: 'application/json',
+    body: JSON.stringify(body),
+  })
+}
+
+function readBody<T>(route: Route): T {
+  const raw = route.request().postData()
+  return raw ? (JSON.parse(raw) as T) : ({} as T)
+}
+
+function authorized(route: Route): boolean {
+  return route.request().headers()['authorization'] === `Bearer ${TOKEN}`
+}
+
+function pageOf<T>(items: T[], page: number, limit: number): PageResult<T> {
+  const pages = items.length === 0 ? 0 : Math.ceil(items.length / limit)
+  return {
+    items: items.slice((page - 1) * limit, page * limit),
+    total: items.length,
+    page,
+    limit,
+    pages,
+  }
+}
+
+function summaryFor(state: MockState): DashboardSummary {
+  const approved = state.customers.filter((row) => row.status === 'approved').length
+  const rejected = state.customers.filter((row) => row.status === 'rejected').length
+  const pending = state.customers.filter((row) => row.status === 'draft').length
+  return {
+    scope: state.user.role,
+    total_customers: state.customers.length,
+    customers_today: state.customers.length,
+    pending_customers: pending,
+    approved_customers: approved,
+    rejected_customers: rejected,
+    branches: BRANCHES.map((branch) => ({
+      branch,
+      count: state.customers.filter((row) => row.branch === branch).length,
+    })),
+    users:
+      state.user.role === 'admin'
+        ? { total: 4, active: 4, admins: 1, general_users: 3 }
+        : null,
+  }
+}
+
+function reportFor(kind: ReportKind, params: URLSearchParams): ReportResult {
+  const day = params.get('date')
+  const month = params.get('month')
+  const start = params.get('start_date')
+  const end = params.get('end_date')
+  const startDate = day ?? start ?? (month ? `${month}-01` : '2026-12-01')
+  const endDate = day ?? end ?? (month ? `${month}-28` : '2026-12-17')
+  const period =
+    day ??
+    month ??
+    (start && end ? `${start} to ${end}` : 'Selected period')
+
+  return {
+    kind,
+    title: REPORT_TITLES[kind],
+    period_label: period,
+    start_date: startDate,
+    end_date: endDate,
+    generated_at: CREATED_AT,
+    summary: [
+      { label: 'Forms uploaded', value: 1, hint: 'one branch' },
+      { label: 'Extractions', value: 1, hint: null },
+      { label: 'Approved customers', value: 1, hint: null },
+    ],
+    sections: [
+      {
+        key: 'by_branch',
+        title: 'Branch activity',
+        columns: [
+          { key: 'branch', label: 'Branch', align: 'left' },
+          { key: 'uploads', label: 'Uploads', align: 'right' },
+          { key: 'approved', label: 'Approved', align: 'right' },
+        ],
+        rows: [{ branch: 'Meiktila', uploads: 1, approved: 1 }],
+        totals: { branch: 'Total', uploads: 1, approved: 1 },
+      },
+    ],
+    notes: ['Synthetic data from the mocked UI E2E backend.'],
+  }
+}
+
+async function handle(route: Route, state: MockState): Promise<void> {
+  const request = route.request()
+  const method = request.method()
+  const url = new URL(request.url())
+  const path = url.pathname
+
+  if (path === '/api/auth/login' && method === 'POST') {
+    state.loginAttempts += 1
+    const body = readBody<{ email?: string; password?: string }>(route)
+    if (
+      body.email?.trim().toLowerCase() === state.user.email &&
+      body.password === PASSWORD
+    ) {
+      await json(route, {
+        access_token: TOKEN,
+        token_type: 'bearer',
+        expires_in: 900,
+        user: state.user,
+      })
+    } else {
+      await json(route, { detail: 'Invalid email or password' }, 401)
+    }
+    return
+  }
+
+  if (!authorized(route)) {
+    await json(route, { detail: 'Not authenticated' }, 401)
+    return
+  }
+
+  if (path === '/api/auth/me' && method === 'GET') {
+    await json(route, state.user)
+    return
+  }
+
+  if (path === '/api/auth/logout' && method === 'POST') {
+    await route.fulfill({ status: 204, body: '' })
+    return
+  }
+
+  if (path === '/api/dashboard/summary' && method === 'GET') {
+    await json(route, summaryFor(state))
+    return
+  }
+
+  if (path === '/api/customers' && method === 'GET') {
+    const page = Number(url.searchParams.get('page') ?? 1)
+    const limit = Number(url.searchParams.get('limit') ?? 20)
+    await json(route, pageOf(state.customers, page, limit))
+    return
+  }
+
+  const customerMatch = path.match(/^\/api\/customers\/([^/]+)$/)
+  if (customerMatch && method === 'GET') {
+    const customer = state.customers.find(
+      (row) => row.id === decodeURIComponent(customerMatch[1] ?? ''),
+    )
+    await json(route, customer ?? { detail: 'Customer record not found' }, customer ? 200 : 404)
+    return
+  }
+
+  if (path === '/api/forms' && method === 'GET') {
+    const page = Number(url.searchParams.get('page') ?? 1)
+    const limit = Number(url.searchParams.get('limit') ?? 20)
+    const status = url.searchParams.get('status')
+    const branch = url.searchParams.get('branch')
+    const search = (url.searchParams.get('search') ?? '').trim().toLowerCase()
+    const rows = state.forms.filter((row) => {
+      if (status && row.status !== status) return false
+      if (branch && row.branch !== branch) return false
+      if (
+        search &&
+        !row.form_id.toLowerCase().includes(search) &&
+        !row.original_filename.toLowerCase().includes(search)
+      ) {
+        return false
+      }
+      return true
+    })
+    await json(route, pageOf(rows, page, limit))
+    return
+  }
+
+  if (path === '/api/forms' && method === 'POST') {
+    const filename = url.searchParams.get('filename') ?? 'scan.png'
+    const row = makeFormRow('draft', filename)
+    state.forms.unshift(row)
+    await json(route, row, 201)
+    return
+  }
+
+  const formMatch = path.match(/^\/api\/forms\/([^/]+)\/(file|extract|extraction|verification)$/)
+  if (formMatch) {
+    const formId = decodeURIComponent(formMatch[1] ?? '')
+    const action = formMatch[2]
+    const row = state.forms.find((item) => item.form_id === formId)
+    if (!row) {
+      await json(route, { detail: 'Form not found' }, 404)
+      return
+    }
+
+    if (action === 'file' && method === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'image/png', body: PNG })
+      return
+    }
+
+    if (action === 'extraction' && method === 'GET') {
+      const extraction = state.extractions.get(formId)
+      await json(
+        route,
+        extraction ?? { detail: 'No extraction yet for this form' },
+        extraction ? 200 : 404,
+      )
+      return
+    }
+
+    if (action === 'extract' && method === 'POST') {
+      const previous = state.extractions.get(formId)
+      const extraction = makeExtraction(formId, (previous?.attempt ?? 0) + 1)
+      state.extractions.set(formId, extraction)
+      await json(route, extraction, 201)
+      return
+    }
+
+    if (action === 'verification' && method === 'POST') {
+      const body = readBody<VerificationBody>(route)
+      state.verificationBodies.push(body)
+      if (body.decision === 'approve') {
+        if (!body.fields) {
+          await json(route, { detail: 'All eight fields are required' }, 422)
+          return
+        }
+        const customer = makeCustomer(body.fields, state.user.id)
+        state.customers.unshift(customer)
+        row.status = 'approved'
+        await json(route, {
+          decision: 'approve',
+          form: row,
+          customer,
+          verification: {
+            id: '507f1f77bcf86cd799439051',
+            form_id: formId,
+            customer_id: customer.customer_id,
+            actor_id: state.user.id,
+            action: 'approve',
+            changes: [],
+            note: body.note ?? null,
+            created_at: CREATED_AT,
+          },
+          attempt: state.extractions.get(formId)?.attempt ?? null,
+        })
+      } else {
+        row.status = 'rejected'
+        await json(route, {
+          decision: 'reject',
+          form: row,
+          customer: null,
+          verification: {
+            id: '507f1f77bcf86cd799439052',
+            form_id: formId,
+            customer_id: null,
+            actor_id: state.user.id,
+            action: 'reject',
+            changes: [],
+            note: body.note ?? null,
+            created_at: CREATED_AT,
+          },
+          attempt: state.extractions.get(formId)?.attempt ?? null,
+        })
+      }
+      return
+    }
+  }
+
+  if (path === '/api/audit' && method === 'GET') {
+    await json(route, {
+      items: [
+        {
+          id: '507f1f77bcf86cd799439061',
+          actor_id: state.user.id,
+          actor_role: state.user.role,
+          action: 'login',
+          entity: 'users',
+          entity_id: state.user.id,
+          detail: { result: 'success' },
+          ip_address: '127.0.0.1',
+          user_agent: 'Playwright',
+          created_at: CREATED_AT,
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 20,
+      pages: 1,
+    })
+    return
+  }
+
+  const exportMatch = path.match(/^\/api\/reports\/([^/]+)\/export$/)
+  if (exportMatch && method === 'GET') {
+    const kind = exportMatch[1] ?? ''
+    const format = url.searchParams.get('format') === 'pdf' ? 'pdf' : 'xlsx'
+    state.exports.push(`${kind}:${format}`)
+    await route.fulfill({
+      status: 200,
+      contentType:
+        format === 'xlsx'
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'application/pdf',
+      body:
+        format === 'xlsx'
+          ? Buffer.from('PK\x03\x04openflow-e2e')
+          : Buffer.from('%PDF-1.4\nopenflow-e2e'),
+    })
+    return
+  }
+
+  const reportMatch = path.match(/^\/api\/reports\/([^/]+)$/)
+  if (reportMatch && method === 'GET') {
+    const kind = reportMatch[1] as ReportKind
+    state.reportQueries.push({
+      kind,
+      params: Object.fromEntries(url.searchParams.entries()),
+    })
+    await json(route, reportFor(kind, url.searchParams))
+    return
+  }
+
+  await json(route, { detail: `No mock for ${method} ${path}` }, 404)
+}
+
+/** Install the stateful `/api/**` fake and return its mutable state for assertions. */
+export async function installMockApi(
+  page: Page,
+  options: MockOptions = {},
+): Promise<MockState> {
+  const state: MockState = {
+    user: options.user ?? CLERK,
+    forms: [...(options.forms ?? [])],
+    customers: [...(options.customers ?? [])],
+    extractions: new Map(),
+    loginAttempts: 0,
+    verificationBodies: [],
+    reportQueries: [],
+    exports: [],
+  }
+
+  await page.route('**/api/**', async (route) => {
+    try {
+      await handle(route, state)
+    } catch (error) {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: `Mock API failure: ${String(error)}` }),
+      })
+    }
+  })
+
+  return state
+}
+
+/** Start the app already signed in, without repeating the login screen in every test. */
+export async function seedSession(page: Page): Promise<void> {
+  await page.addInitScript((token) => {
+    try {
+      window.sessionStorage.setItem('openflow.token', token)
+    } catch {
+      // about:blank and other opaque origins have no storage; the app origin does.
+    }
+  }, TOKEN)
+}

@@ -42,3 +42,17 @@ npm run build
 
 The production build in `Dockerfile` is served by Nginx with the gateway config in
 `../infra/nginx/openflow.conf`; `npm run build` type-checks and bundles the app.
+
+## UI E2E (mocked backend)
+
+Playwright drives the real app against an in-browser fake of `/api/**` (`e2e/mock-api.ts`),
+so this gate needs no backend, database or Docker. It covers sign-in/session handling,
+administrator and general-user navigation, upload → extraction → approve/reject, and
+reports tabs, period validation and Excel/PDF downloads.
+
+```powershell
+npx playwright install chromium   # once per machine
+npm run test:e2e
+```
+
+Real-stack E2E against Atlas, Redis, MinIO and the RPA worker remains a separate gate.
