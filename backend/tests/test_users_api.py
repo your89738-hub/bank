@@ -193,6 +193,65 @@ def test_an_empty_update_is_refused() -> None:
     assert response.status_code == 422
 
 
+@pytest.mark.parametrize("field", ["full_name", "role", "is_active"])
+def test_explicit_null_fields_are_rejected(users, field: str) -> None:
+    before = users.records[OTHER_ID]
+
+    response = client.patch(
+        f"/api/users/{OTHER_ID}", headers=admin(), json={field: None}
+    )
+
+    assert response.status_code == 422
+    assert f"{field} cannot be null" in response.json()["detail"]
+    assert users.records[OTHER_ID] == before
+
+
+def test_last_admin_change_is_reverted_after_a_concurrent_race(
+    users, audit, monkeypatch
+) -> None:
+    users.records[OTHER_ID] = make_admin(
+        user_id=OTHER_ID, email="other@example.com", full_name="Ko Ko Admin"
+    )
+
+    async def no_active_admin(*args, **kwargs) -> int:
+        return 0
+
+    monkeypatch.setattr(users, "count_accounts", no_active_admin)
+
+    response = client.patch(
+        f"/api/users/{OTHER_ID}",
+        headers=admin(),
+        json={"role": "user", "branch": "Yangon"},
+    )
+
+    assert response.status_code == 409
+    assert "last administrator" in response.json()["detail"]
+    assert users.records[OTHER_ID].role is UserRole.ADMIN
+    assert users.records[OTHER_ID].branch.value == "Meiktila"
+    assert "update" not in audit.operations()
+
+
+def test_last_admin_delete_is_reverted_after_a_concurrent_race(
+    users, audit, monkeypatch
+) -> None:
+    users.records[OTHER_ID] = make_admin(
+        user_id=OTHER_ID, email="other@example.com", full_name="Ko Ko Admin"
+    )
+
+    async def no_active_admin(*args, **kwargs) -> int:
+        return 0
+
+    monkeypatch.setattr(users, "count_accounts", no_active_admin)
+
+    response = client.delete(f"/api/users/{OTHER_ID}", headers=admin())
+
+    assert response.status_code == 409
+    assert OTHER_ID not in users.deleted
+    assert users.records[OTHER_ID].role is UserRole.ADMIN
+    assert users.records[OTHER_ID].is_active is True
+    assert "delete" not in audit.operations()
+
+
 def test_update_unknown_account_is_not_found() -> None:
     response = client.patch(
         "/api/users/507f1f77bcf86cd799439099",

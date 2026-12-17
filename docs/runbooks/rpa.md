@@ -36,7 +36,9 @@ banking portal through Playwright. Queueing, processing and retry are separate s
 1. Create the selector profile on the worker host:
    `cp rpa/selectors.example.json rpa/selectors.json` (git-ignored) and fill in the real
    portal URLs, selectors and field actions from the banking software vendor/integration
-   team. Never commit `selectors.json`.
+   team. Never commit `selectors.json`. Both `login_url` and `submit_url` must use
+   `https://` and must not embed credentials; plain HTTP is refused unless
+   `OPENFLOW_RPA_ALLOW_HTTP=1` is set for an isolated test portal only.
 2. Install the worker environment separately from the backend:
    `pip install -r rpa/requirements.txt` then `playwright install chromium` (use
    `playwright install --with-deps chromium` on a fresh Linux host).
@@ -102,7 +104,7 @@ A browser worker service can use the same pattern with `--recover-stale --limit 
 | Symptom | Check |
 |---------|-------|
 | Queue sync queues nothing | Are customers live `approved`? Drafts/rejected/soft-deleted are never queued by design. Check `skipped` count and existing logs. |
-| Worker exits non-zero with `rpa_worker_error=PortalConfigError` | `selectors.json` missing/incomplete, or credentials env vars not set in the worker environment. |
+| Worker exits non-zero with `rpa_worker_error=PortalConfigError` | `selectors.json` missing/incomplete, a URL is not HTTPS/contains embedded credentials, or credentials env vars are not set in the worker environment. |
 | Worker fails with `PortalUnavailable` | Playwright/Chromium not installed for the worker user, or browser launch blocked. |
 | Attempts fail with `PortalSubmissionError` | Portal URL/selectors changed, login failed, or portal rejected the form. Check the portal manually/sandbox; fix `selectors.json`; existing failed rows retry only if attempts remain. |
 | Worker stopped mid-run; rows stuck `running` | Run `worker.py --sync-only --recover-stale` (or wait for the next sync with `--recover-stale`). Stale claims become `failed` and retry if attempts remain. |
@@ -112,6 +114,8 @@ A browser worker service can use the same pattern with `--recover-stale --limit 
 ## Security rules
 
 - No live run against production banking software until a sandbox test is signed off.
+- Portal URLs must be HTTPS and must never contain embedded credentials;
+  `OPENFLOW_RPA_ALLOW_HTTP` is only for an isolated test portal, never production.
 - The real portal URL, selectors, workflow and sandbox credentials must be supplied by
   the bank/integration team; the repository only ships `selectors.example.json`.
 - Do not add screenshots/traces containing customer PII to the repo; keep them on the

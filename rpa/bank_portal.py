@@ -152,13 +152,30 @@ class PortalSettings:
         return f"PortalSettings(profile=<validated>, credentials=<redacted>)"
 
 
+_ALLOW_HTTP_VALUES = {"1", "true", "yes", "on"}
+
+
+def _allow_http() -> bool:
+    """Plain HTTP is refused unless explicitly enabled for an isolated test portal."""
+    return os.environ.get("OPENFLOW_RPA_ALLOW_HTTP", "").strip().lower() in _ALLOW_HTTP_VALUES
+
+
 def _url(value: Any, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise PortalConfigError(f"{name} is required")
-    parsed = urlparse(value.strip())
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise PortalConfigError(f"{name} must be an http(s) URL")
-    return value.strip()
+    cleaned = value.strip()
+    parsed = urlparse(cleaned)
+    if parsed.username is not None or parsed.password is not None:
+        raise PortalConfigError(f"{name} must not contain embedded credentials")
+    allowed = {"https", "http"} if _allow_http() else {"https"}
+    if parsed.scheme not in allowed or not parsed.netloc or not parsed.hostname:
+        if parsed.scheme == "http":
+            raise PortalConfigError(
+                f"{name} must use an https URL "
+                "(OPENFLOW_RPA_ALLOW_HTTP=1 only for an isolated test portal)"
+            )
+        raise PortalConfigError(f"{name} must be an https URL")
+    return cleaned
 
 
 def _selector(value: Any, name: str) -> str:

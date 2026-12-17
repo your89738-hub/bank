@@ -90,6 +90,49 @@ def test_profile_rejects_missing_fields_and_bad_urls() -> None:
         SelectorProfile.from_dict(payload)
 
 
+def test_plain_http_urls_are_rejected_unless_explicitly_allowed(monkeypatch) -> None:
+    import json
+
+    monkeypatch.delenv("OPENFLOW_RPA_ALLOW_HTTP", raising=False)
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["login_url"] = "http://bank-portal.example/login"
+    with pytest.raises(PortalConfigError, match="must use an https URL"):
+        SelectorProfile.from_dict(payload)
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["submit_url"] = "http://bank-portal.example/accounts/new"
+    with pytest.raises(PortalConfigError, match="must use an https URL"):
+        SelectorProfile.from_dict(payload)
+
+    monkeypatch.setenv("OPENFLOW_RPA_ALLOW_HTTP", "1")
+    allowed = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    allowed["login_url"] = "http://127.0.0.1:8080/login"
+    allowed["submit_url"] = "http://127.0.0.1:8080/accounts/new"
+    assert SelectorProfile.from_dict(allowed).login_url == "http://127.0.0.1:8080/login"
+
+    monkeypatch.delenv("OPENFLOW_RPA_ALLOW_HTTP", raising=False)
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["login_url"] = "http://bank-portal.example/login"
+    with pytest.raises(PortalConfigError, match="must use an https URL"):
+        SelectorProfile.from_dict(payload)
+
+
+def test_urls_with_embedded_credentials_are_rejected(monkeypatch) -> None:
+    import json
+
+    monkeypatch.delenv("OPENFLOW_RPA_ALLOW_HTTP", raising=False)
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["login_url"] = "https://worker:portal-password@bank-portal.example/login"
+    with pytest.raises(PortalConfigError, match="embedded credentials") as excinfo:
+        SelectorProfile.from_dict(payload)
+    assert "portal-password" not in str(excinfo.value)
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["submit_url"] = "https://worker@bank-portal.example/accounts/new"
+    with pytest.raises(PortalConfigError, match="embedded credentials"):
+        SelectorProfile.from_dict(payload)
+
+
 def test_credentials_come_from_env_and_are_redacted(monkeypatch) -> None:
     monkeypatch.delenv("OPENFLOW_RPA_USERNAME", raising=False)
     monkeypatch.delenv("OPENFLOW_RPA_PASSWORD", raising=False)

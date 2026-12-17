@@ -26,6 +26,7 @@ from app.services.report_repository import (
     ExtractionData,
     ProcessingData,
     ReportRepository,
+    ReportRowLimitError,
     UserLabel,
 )
 
@@ -278,15 +279,21 @@ class ReportService:
             end_date=end_date,
             now=now,
         )
-        if kind is ReportKind.DAILY_PROCESSING:
-            return await self._daily(period)
-        if kind is ReportKind.MONTHLY_PROCESSING:
-            return await self._monthly(period)
-        if kind is ReportKind.USER_ACTIVITY:
-            return await self._user_activity(period)
-        if kind is ReportKind.EXTRACTION_ACCURACY:
-            return await self._extraction_accuracy(period)
-        return await self._rpa_success(period)
+        try:
+            if kind is ReportKind.DAILY_PROCESSING:
+                return await self._daily(period)
+            if kind is ReportKind.MONTHLY_PROCESSING:
+                return await self._monthly(period)
+            if kind is ReportKind.USER_ACTIVITY:
+                return await self._user_activity(period)
+            if kind is ReportKind.EXTRACTION_ACCURACY:
+                return await self._extraction_accuracy(period)
+            return await self._rpa_success(period)
+        except ReportRowLimitError as error:
+            raise ReportParameterError(
+                "The selected period contains too much data for one report; "
+                "narrow the date range"
+            ) from error
 
     async def _daily(self, period: ReportPeriod) -> ReportResult:
         data = await self._repository.processing_data(

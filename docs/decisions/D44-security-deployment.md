@@ -1,7 +1,9 @@
 # D44 — Security hardening and deployment topology (Phase 10)
 
 **Date:** 2026-12-17
-**Status:** Accepted
+**Status:** Accepted — partially refined by [D45](D45-security-hardening.md) (strict CSP
+without `'unsafe-inline'`, authenticated Redis, encrypted MinIO, pinned compose subnet,
+production config validation).
 
 ## Decision
 
@@ -17,9 +19,10 @@ down. `redis` is an optional backend extra, and `aclose()` is called on shutdown
 **Security headers.** `app/core/security_headers.py` is a pure-ASGI middleware applied
 to every backend response (including errors and downloads): `X-Content-Type-Options:
 nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a restrictive
-`Permissions-Policy`, COOP/CORP `same-origin` and a same-origin CSP allowing only the
-inline styles the React build uses. `Strict-Transport-Security` is added only when
-`OPENFLOW_ENVIRONMENT=production`. Existing route headers are preserved.
+`Permissions-Policy`, COOP/CORP `same-origin` and a same-origin CSP. `Strict-Transport-Security`
+is added only when `OPENFLOW_ENVIRONMENT=production`. Existing route headers are
+preserved. *(Refined by D45: the CSP no longer allows `'unsafe-inline'`; the frontend
+ships no inline styles or scripts.)*
 
 **Deployment topology.** Ubuntu Server runs Docker Compose (`infra/docker-compose.prod.yml`):
 

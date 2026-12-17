@@ -1,9 +1,21 @@
 """Application settings loaded from environment variables and `.env`."""
 
+import base64
 from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_PLACEHOLDER_SECRETS = (
+    "change-me",
+    "changeme",
+    "test-only",
+    "placeholder",
+    "replace-me",
+    "your-secret",
+    "dev-secret",
+    "example",
+)
 
 
 class Settings(BaseSettings):
@@ -53,6 +65,10 @@ class Settings(BaseSettings):
     def require_jwt_secret(self) -> None:
         if not self.jwt_secret:
             raise RuntimeError("OPENFLOW_JWT_SECRET is not configured; see backend/.env")
+        if len(self.jwt_secret.strip()) < 32:
+            raise RuntimeError(
+                "OPENFLOW_JWT_SECRET must be at least 32 characters; see backend/.env"
+            )
 
     def require_encryption_key(self) -> None:
         if not self.field_encryption_key:
@@ -80,6 +96,14 @@ class Settings(BaseSettings):
     redis_timeout_seconds: float = 0.5
     login_max_failures: int = 5
     login_window_seconds: int = 900
+    # Bound the in-process fail-safe so an attacker cannot grow memory without limit.
+    login_max_keys: int = 10_000
+
+    # Processing limits (D45). Extraction runs in a thread pool; a small semaphore keeps
+    # concurrent scans from exhausting CPU/memory on one worker. Reports load bounded
+    # projections so a wide date range cannot exhaust memory.
+    extraction_max_concurrency: int = 2
+    report_max_rows: int = 50_000
 
     # RPA worker (Phase 9, D42). Attempt rows are immutable; a retry appends the next
     # attempt after the backoff. Credentials/URLs for the banking portal live only in
@@ -109,6 +133,80 @@ class Settings(BaseSettings):
         if missing:
             names = ", ".join(f"OPENFLOW_{name.upper()}" for name in missing)
             raise RuntimeError(f"{names} not configured for S3 storage; see backend/.env")
+
+    def validate_production(self) -> None:
+        """Fail fast at startup when production secrets or endpoints are missing.
+
+        Only names and reasons are reported; secret values and the MongoDB URI are never
+        included in the exception text.
+        """
+        if self.environment.strip().lower() != "production":
+            return
+
+        problems: list[str] = []
+
+        secret = self.jwt_secret.strip()
+        if len(secret) < 32:
+            problems.append("OPENFLOW_JWT_SECRET must be at least 32 characters")
+        elif any(marker in secret.lower() for marker in _PLACEHOLDER_SECRETS):
+            problems.append("OPENFLOW_JWT_SECRET still contains a placeholder value")
+
+        uri = self.mongodb_uri.strip()
+        if not uri:
+            problems.append("OPENFLOW_MONGODB_URI is not configured")
+        elif not uri.startswith(("mongodb://", "mongodb+srv://")):
+            problems.append("OPENFLOW_MONGODB_URI must start with mongodb:// or mongodb+srv://")
+        elif "<" in uri or ">" in uri or "cluster-host" in uri.lower():
+            problems.append("OPENFLOW_MONGODB_URI still contains a placeholder host")
+        else:
+            _, _, remainder = uri.partition("://")
+            authority = remainder.split("/", 1)[0]
+            if "@" not in authority and (
+                not self.mongodb_user.strip() or not self.mongodb_password
+            ):
+                problems.append(
+                    "OPENFLOW_MONGODB_USER and OPENFLOW_MONGODB_PASSWORD are required "
+                    "when the URI has no embedded credentials"
+                )
+
+        key = self.field_encryption_key.strip()
+        if not key:
+            problems.append("OPENFLOW_FIELD_ENCRYPTION_KEY is not configured")
+        else:
+            try:
+                decoded = base64.b64decode(key, validate=True)
+            except Exception:  # noqa: BLE001 - report a fixed reason, not decoder text
+                problems.append("OPENFLOW_FIELD_ENCRYPTION_KEY is not valid base64")
+            else:
+                if len(decoded) != 32:
+                    problems.append(
+                        "OPENFLOW_FIELD_ENCRYPTION_KEY must decode to exactly 32 bytes"
+                    )
+
+        redis = self.redis_url.strip()
+        if not redis:
+            problems.append("OPENFLOW_REDIS_URL is required in production")
+        elif not redis.startswith(("redis://", "rediss://")):
+            problems.append("OPENFLOW_REDIS_URL must start with redis:// or rediss://")
+
+        if self.use_s3_storage:
+            missing = [
+                name
+                for name in (
+                    "storage_bucket",
+                    "storage_s3_access_key",
+                    "storage_s3_secret_key",
+                )
+                if not getattr(self, name).strip()
+            ]
+            if missing:
+                names = ", ".join(f"OPENFLOW_{name.upper()}" for name in missing)
+                problems.append(f"{names} not configured for S3 storage")
+
+        if problems:
+            raise RuntimeError(
+                "Invalid production configuration: " + "; ".join(problems)
+            )
 
 
 @lru_cache

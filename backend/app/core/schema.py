@@ -10,6 +10,12 @@ Rules:
 - Listing indexes lead with the field the dashboard filters on and end with `created_at`
   so the newest-first sort is served by the index (D11: a user sees only their own rows).
 - Soft delete (§4.3) is a filter, not an index key: `deleted_at` is null for live rows.
+- `audit_logs` is append-only (D32, D44, D45): the application only inserts. Production
+  should run the backend with a MongoDB Atlas database user whose role grants
+  `insert`/`find` on the application database and **no** `update`/`delete`/`drop` on
+  `audit_logs` (or a custom role built from `read` + `insert` only), so the append-only
+  rule is enforced by the database, not just by code review. A separate migration/admin
+  user is used by `scripts/init-db.py` and `scripts/create-admin.py`.
 """
 
 from pymongo import ASCENDING, DESCENDING, IndexModel

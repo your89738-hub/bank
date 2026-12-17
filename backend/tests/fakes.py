@@ -227,6 +227,33 @@ class FakeUserRepository:
         )
         return True
 
+    async def restore_account(
+        self,
+        user_id: str,
+        *,
+        full_name: str,
+        role: UserRole,
+        branch: Branch | None,
+        is_active: bool,
+    ) -> UserPublic | None:
+        record = self.records.get(user_id)
+        if record is None:
+            return None
+        if user_id in self.deleted:
+            self.deleted.remove(user_id)
+        restored = UserRecord.model_validate(
+            {
+                **record.model_dump(),
+                "full_name": full_name,
+                "role": role,
+                "branch": branch,
+                "is_active": is_active,
+                "token_version": record.token_version + 1,
+            }
+        )
+        self.records[user_id] = restored
+        return restored.to_public()
+
     async def count_by_role(self) -> dict[str, int]:
         counts = {"admin": 0, "user": 0}
         for record in self._live():

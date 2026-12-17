@@ -1,9 +1,10 @@
 """Human verification events (A§5 step 8, A§6 `verification_logs`).
 
 Each decision appends one document with the corrected fields. Change values for the
-sensitive fields (`nrc_number`, `phone_number`, `address`) are encrypted with the Phase 3
-cipher before insert, with the field and direction bound as AAD, so the log never stores
-new PII in plaintext either (D32, D34).
+sensitive fields (`full_name`, `nrc_number`, `date_of_birth`, `phone_number`, `address`)
+and the free-text note are encrypted with the Phase 3 cipher before insert, with the
+field and direction bound as AAD, so the log never stores new PII in plaintext either
+(D32, D34, D45).
 """
 
 from __future__ import annotations
@@ -17,7 +18,14 @@ from pymongo.asynchronous.database import AsyncDatabase
 from app.core.crypto import get_cipher, is_encrypted
 
 VERIFICATION_LOGS = "verification_logs"
-SENSITIVE_CHANGE_FIELDS = ("nrc_number", "phone_number", "address")
+SENSITIVE_CHANGE_FIELDS = (
+    "full_name",
+    "nrc_number",
+    "date_of_birth",
+    "phone_number",
+    "address",
+)
+NOTE_AAD = "verification.note"
 
 
 class FieldChangeRow(BaseModel):
@@ -45,6 +53,20 @@ class VerificationRow(BaseModel):
 
 def _change_aad(field: str, direction: str) -> str:
     return f"verification.{field}.{direction}"
+
+
+def encrypt_note(note: str | None) -> str | None:
+    """Encrypt a verifier's free-text note; `None` stays `None`."""
+    if note is None:
+        return None
+    return get_cipher().encrypt(NOTE_AAD, note)
+
+
+def decrypt_note(note: str | None) -> str | None:
+    """Decrypt a note; legacy plaintext notes pass through unchanged."""
+    if not is_encrypted(note):
+        return note
+    return get_cipher().decrypt(NOTE_AAD, note)
 
 
 def encrypt_changes(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -105,7 +127,7 @@ class VerificationRepository:
             actor_id=document["actor_id"],
             action=document["action"],
             changes=[FieldChangeRow(**change) for change in changes],
-            note=document.get("note"),
+            note=decrypt_note(document.get("note")),
             created_at=document["created_at"],
         )
 
@@ -126,7 +148,7 @@ class VerificationRepository:
             "actor_id": actor_id,
             "action": action,
             "changes": encrypt_changes(changes),
-            "note": note,
+            "note": encrypt_note(note),
             "created_at": now,
             "updated_at": now,
             "deleted_at": None,
@@ -136,11 +158,14 @@ class VerificationRepository:
 
 
 __all__ = [
+    "NOTE_AAD",
     "SENSITIVE_CHANGE_FIELDS",
     "VERIFICATION_LOGS",
     "FieldChangeRow",
     "VerificationRepository",
     "VerificationRow",
     "decrypt_changes",
+    "decrypt_note",
     "encrypt_changes",
+    "encrypt_note",
 ]

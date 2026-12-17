@@ -114,7 +114,10 @@ def test_encrypt_extraction_round_trips_and_leaves_non_sensitive_values() -> Non
     for key in ("township", "serial"):
         assert encrypted_nrc[key].startswith(PREFIX)
         assert encrypted_nrc[key] != PLAIN_NRC[key]
-    assert encrypted_fields["full_name"] == "Aung Aung"
+    assert encrypted_fields["full_name"].startswith(PREFIX)
+    assert encrypted_fields["full_name"] != PLAIN_FIELDS["full_name"]
+    assert encrypted_fields["date_of_birth"].startswith(PREFIX)
+    assert encrypted_fields["date_of_birth"] != PLAIN_FIELDS["date_of_birth"]
     assert encrypted_fields["initial_deposit"] == 50000
     # Helpers are immutable: the caller's dicts are not modified.
     assert PLAIN_FIELDS["phone_number"] == "09771234567"
@@ -203,12 +206,15 @@ def test_repository_encrypts_at_rest_and_appends_attempts() -> None:
     assert stored["fields"]["phone_number"].startswith(PREFIX)
     assert stored["fields"]["nrc_number"].startswith(PREFIX)
     assert stored["fields"]["address"].startswith(PREFIX)
-    assert stored["fields"]["full_name"] == "Aung Aung"
+    assert stored["fields"]["full_name"].startswith(PREFIX)
+    assert stored["fields"]["date_of_birth"].startswith(PREFIX)
     assert stored["nrc_digits"]["township"].startswith(PREFIX)
     assert stored["nrc_digits"]["serial"].startswith(PREFIX)
     assert "evidence" not in stored
     assert "09771234567" not in str(stored)
     assert "12/ABC(N)123456" not in str(stored)
+    assert "Aung Aung" not in str(stored)
+    assert "1990-05-04" not in str(stored)
 
     assert latest is not None
     assert latest.attempt == 2

@@ -20,19 +20,31 @@ from app.core.db import close_async_client, ping
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.throttle import login_throttle
 
+_PRODUCTION = settings.environment.strip().lower() == "production"
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """The MongoDB client is created lazily, so startup needs no database."""
+    settings.validate_production()
     yield
     await login_throttle.aclose()
     await close_async_client()
 
 
-app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+# Interactive docs expose the full route/schema surface; production keeps them closed.
+app = FastAPI(
+    title=settings.app_name,
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url=None if _PRODUCTION else "/docs",
+    redoc_url=None if _PRODUCTION else "/redoc",
+    openapi_url=None if _PRODUCTION else "/openapi.json",
+)
 app.add_middleware(
     SecurityHeadersMiddleware,
-    production=settings.environment.strip().lower() == "production",
+    production=_PRODUCTION,
+    api_prefix=settings.api_prefix,
 )
 
 app.include_router(auth_router, prefix=settings.api_prefix)
@@ -57,15 +69,9 @@ async def health_db() -> JSONResponse:
     """Readiness probe for MongoDB Atlas. Never returns the connection string."""
     try:
         await ping()
-    except Exception as exc:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - readiness must not leak connection details
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            content={
-                "status": "unavailable",
-                "database": settings.mongodb_db,
-                "error": type(exc).__name__,
-            },
+            content={"status": "unavailable"},
         )
-    return JSONResponse(
-        content={"status": "ok", "database": settings.mongodb_db},
-    )
+    return JSONResponse(content={"status": "ok"})

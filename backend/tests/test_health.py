@@ -24,7 +24,7 @@ def test_health_db_reports_ok_when_atlas_answers(monkeypatch) -> None:
     response = client.get("/health/db")
 
     assert response.status_code == 200
-    assert response.json()["status"] == "ok"
+    assert response.json() == {"status": "ok"}
 
 
 def test_health_db_reports_unavailable_without_leaking_details(monkeypatch) -> None:
@@ -36,7 +36,7 @@ def test_health_db_reports_unavailable_without_leaking_details(monkeypatch) -> N
     response = client.get("/health/db")
 
     assert response.status_code == 503
-    body = response.json()
-    assert body["status"] == "unavailable"
-    assert body["error"] == "RuntimeError"
+    assert response.json() == {"status": "unavailable"}
     assert "secret" not in response.text
+    assert "mongodb" not in response.text
+    assert "RuntimeError" not in response.text

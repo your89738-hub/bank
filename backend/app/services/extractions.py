@@ -1,9 +1,9 @@
 """Stored extraction attempts (§6 `extracted_data`, Phase 7).
 
 Each run appends one document keyed by `(form_id, attempt)` so re-runs are history, not
-overwrites (D31). Sensitive text fields (`nrc_number`, `phone_number`, `address`) and the
-NRC digit groups are encrypted with the Phase 3 cipher before insert and decrypted on
-read (D32, D34).
+overwrites (D31). Sensitive fields (`full_name`, `nrc_number`, `date_of_birth`,
+`phone_number`, `address`) and the NRC digit groups are encrypted with the Phase 3 cipher
+before insert and decrypted on read (D32, D34, D45).
 """
 
 from __future__ import annotations
@@ -21,7 +21,13 @@ from app.models.extraction import NrcDigits, ValidationReport
 from app.services.engine import EngineContractError
 
 EXTRACTED_DATA = "extracted_data"
-SENSITIVE_FIELDS = ("nrc_number", "phone_number", "address")
+SENSITIVE_FIELDS = (
+    "full_name",
+    "nrc_number",
+    "date_of_birth",
+    "phone_number",
+    "address",
+)
 SENSITIVE_NRC_DIGIT_KEYS = ("township", "serial")
 
 
@@ -53,6 +59,8 @@ def encrypt_extraction(
     cipher = get_cipher()
     encrypted_fields = dict(fields)
     for field in SENSITIVE_FIELDS:
+        if field not in fields:
+            continue  # keep partial helper inputs partial
         value = fields.get(field)
         encrypted_fields[field] = (
             cipher.encrypt_or_none(field, value) if isinstance(value, str) else None

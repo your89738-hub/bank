@@ -12,8 +12,10 @@ General User only reaches their own uploads; an administrator reaches every uplo
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 from urllib.parse import quote
+from weakref import WeakKeyDictionary
 
 from fastapi import (
     APIRouter,
@@ -35,6 +37,7 @@ from app.api.deps import (
     get_storage,
     get_users,
 )
+from app.core.config import settings
 from app.core.permissions import CurrentUser
 from app.core.storage import (
     MAX_UPLOAD_BYTES,
@@ -64,6 +67,21 @@ from app.services.forms import FormRepository, FormRow, new_form_id
 from app.services.users import UserRepository
 
 router = APIRouter(prefix="/forms", tags=["forms"])
+
+# One semaphore per running event loop, so tests and alternate servers stay isolated while
+# concurrent extraction requests share the configured concurrency cap (D45).
+_extraction_semaphores: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    WeakKeyDictionary()
+)
+
+
+def _extraction_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    semaphore = _extraction_semaphores.get(loop)
+    if semaphore is None:
+        semaphore = asyncio.Semaphore(max(1, settings.extraction_max_concurrency))
+        _extraction_semaphores[loop] = semaphore
+    return semaphore
 
 
 class FormPage(BaseModel):
@@ -251,7 +269,8 @@ async def read_form_file(
         headers={
             "Content-Length": str(file.size_bytes),
             "Content-Disposition": _disposition(file.filename),
-            "Cache-Control": "private, max-age=60",
+            # Scans contain customer PII; never let a shared or browser cache keep them.
+            "Cache-Control": "no-store",
         },
     )
 
@@ -293,7 +312,8 @@ async def extract_form_fields(
     """Run §5 steps 3–7 and append one draft attempt. Never approves or starts RPA."""
     service = ExtractionService(forms, extractions, storage, engine)
     try:
-        row = await service.run(user, form_id)
+        async with _extraction_semaphore():
+            row = await service.run(user, form_id)
     except FormNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Form not found"
@@ -320,7 +340,7 @@ async def extract_form_fields(
         )
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(error),
+            detail="The image could not be read as a bank form",
         ) from error
     except EngineFailure as error:
         await _audit_extract(
@@ -332,7 +352,7 @@ async def extract_form_fields(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(error),
+            detail="The extraction engine is temporarily unavailable; try again shortly",
         ) from error
     except (EngineContractError, ExtractionFailedError) as error:
         await _audit_extract(
@@ -344,7 +364,7 @@ async def extract_form_fields(
         )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(error),
+            detail="Extraction failed",
         ) from error
 
     await _audit_extract(

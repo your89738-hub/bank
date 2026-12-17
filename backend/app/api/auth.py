@@ -13,6 +13,7 @@ Deliberate choices:
 
 from __future__ import annotations
 
+import hashlib
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -74,6 +75,19 @@ def _client_agent(request: Request) -> str | None:
     return request.headers.get("user-agent")
 
 
+def _email_hash(email: str) -> str:
+    """Short deterministic digest for audit details; never store the raw address."""
+    return hashlib.sha256(email.encode("utf-8")).hexdigest()[:16]
+
+
+def _login_keys(email: str, ip: str | None) -> list[str]:
+    return [f"email:{email}", f"ip:{ip or 'unknown'}"]
+
+
+def _password_keys(user_id: str, ip: str | None) -> list[str]:
+    return [f"password:{user_id}", f"password-ip:{ip or 'unknown'}"]
+
+
 @router.post("/login", response_model=TokenResponse)
 async def login(
     payload: LoginRequest,
@@ -83,15 +97,19 @@ async def login(
 ) -> TokenResponse:
     email = normalise_email(str(payload.email))
     ip = _client_ip(request)
-    throttle_key = f"{email}|{ip}"
+    email_key, ip_key = _login_keys(email, ip)
+    email_hash = _email_hash(email)
 
+    # Reserve before password verification. Every key is checked and incremented
+    # atomically, so concurrent guesses cannot slip past the limit; the reservation is
+    # kept on failure and released/reset only after a successful sign-in.
     try:
-        await login_throttle.check(throttle_key)
+        reservation = await login_throttle.reserve([email_key, ip_key])
     except TooManyAttempts as exc:
         await audit.record(
             action=AuditAction.LOGIN,
             entity="users",
-            detail={"result": "throttled", "email": email},
+            detail={"result": "throttled", "email_hash": email_hash},
             ip_address=ip,
             user_agent=_client_agent(request),
         )
@@ -104,11 +122,10 @@ async def login(
 
     if record is None:
         spend_dummy_verification(payload.password)
-        await login_throttle.record_failure(throttle_key)
         await audit.record(
             action=AuditAction.LOGIN,
             entity="users",
-            detail={"result": "unknown_account", "email": email},
+            detail={"result": "unknown_account", "email_hash": email_hash},
             ip_address=ip,
             user_agent=_client_agent(request),
         )
@@ -118,7 +135,6 @@ async def login(
         )
 
     if not verify_password(payload.password, record.password_hash) or not record.is_active:
-        await login_throttle.record_failure(throttle_key)
         await audit.record(
             action=AuditAction.LOGIN,
             entity="users",
@@ -143,7 +159,8 @@ async def login(
         token_version=record.token_version,
     )
     await users.touch_last_login(record.id)
-    await login_throttle.reset(throttle_key)
+    await login_throttle.reset(email_key)
+    await login_throttle.release([ip_key], reservation)
     await audit.record(
         action=AuditAction.LOGIN,
         entity="users",
@@ -201,6 +218,16 @@ async def change_password(
     `token_version` like a logout does. A fresh token is returned so the session that made
     the change stays signed in.
     """
+    ip = _client_ip(request)
+    password_key, ip_key = _password_keys(user.id, ip)
+    try:
+        reservation = await login_throttle.reserve([password_key, ip_key])
+    except TooManyAttempts as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed attempts. Try again later.",
+        ) from exc
+
     record = await users.find_by_id(user.id)
     if record is None or not verify_password(
         payload.current_password, record.password_hash
@@ -209,6 +236,10 @@ async def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current password is incorrect",
         )
+
+    # The current password was correct, so this was not a guessing failure.
+    await login_throttle.reset(password_key)
+    await login_throttle.release([ip_key], reservation)
 
     try:
         new_hash = hash_password(payload.new_password)

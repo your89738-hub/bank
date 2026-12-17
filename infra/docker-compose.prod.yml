@@ -1,27 +1,42 @@
-# OpenFlow AI production stack (Phase 10, D44).
+# OpenFlow AI production stack (Phase 10, D44; hardened in D45).
 # Run from the repository root after filling backend/.env and infra/.env:
 #   docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d --build
 name: openflow
 
 services:
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     restart: unless-stopped
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --requirepass
+      - ${REDIS_PASSWORD:?set REDIS_PASSWORD in infra/.env}
+    environment:
+      # Lets the healthcheck authenticate without exposing the password in `ps` args.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD in infra/.env}
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 3s
       retries: 5
+    security_opt: ["no-new-privileges:true"]
+    networks: [openflow]
     # Internal network only: no published port.
 
   minio:
+    # MinIO publishes mutable release tags; review/pin the digest before production (D45).
     image: minio/minio:latest
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in infra/.env}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in infra/.env}
+      # SSE-S3 single-key KMS: `<key-name>:<base64 32-byte key>`; back this key up.
+      MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY:?set MINIO_KMS_SECRET_KEY in infra/.env}
     volumes:
       - minio-data:/data
     healthcheck:
@@ -29,9 +44,12 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    security_opt: ["no-new-privileges:true"]
+    networks: [openflow]
     # Internal network only; reach the console through an SSH tunnel if needed.
 
   minio-init:
+    # MinIO publishes mutable release tags; review/pin the digest before production (D45).
     image: minio/mc:latest
     restart: "no"
     depends_on:
@@ -41,11 +59,15 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in infra/.env}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in infra/.env}
       MINIO_BUCKET: ${MINIO_BUCKET:-openflow-forms}
+      MINIO_KMS_KEY_NAME: ${MINIO_KMS_KEY_NAME:-openflow-sse}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >
         mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
-        mc mb --ignore-existing "local/$$MINIO_BUCKET"
+        mc mb --ignore-existing "local/$$MINIO_BUCKET" &&
+        mc encrypt set sse-s3 "$$MINIO_KMS_KEY_NAME" "local/$$MINIO_BUCKET"
+    security_opt: ["no-new-privileges:true"]
+    networks: [openflow]
 
   backend:
     build:
@@ -59,7 +81,8 @@ services:
       OPENFLOW_STORAGE_BACKEND: s3
       OPENFLOW_STORAGE_BUCKET: ${MINIO_BUCKET:-openflow-forms}
       OPENFLOW_STORAGE_S3_ENDPOINT: http://minio:9000
-      OPENFLOW_REDIS_URL: redis://redis:6379/0
+      # Use a URL-safe password (e.g. `openssl rand -hex 24`) for REDIS_PASSWORD.
+      OPENFLOW_REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in infra/.env}@redis:6379/0
     depends_on:
       redis:
         condition: service_healthy
@@ -69,6 +92,8 @@ services:
         condition: service_completed_successfully
     expose:
       - "8000"
+    security_opt: ["no-new-privileges:true"]
+    networks: [openflow]
 
   web:
     build:
@@ -84,6 +109,16 @@ services:
     volumes:
       - ./nginx/certs:/etc/nginx/certs:ro
       - ./nginx/acme:/var/www/certbot:ro
+    security_opt: ["no-new-privileges:true"]
+    networks: [openflow]
+
+networks:
+  # Pinned subnet so Uvicorn trusts X-Forwarded-* only from the Nginx container
+  # (`--forwarded-allow-ips 172.28.0.0/24` in backend/Dockerfile).
+  openflow:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
 
 volumes:
   minio-data:

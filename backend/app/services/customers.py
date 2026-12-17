@@ -1,7 +1,9 @@
 """Customer records (§6.1, D10) with decryption and masking (§4.3, D34).
 
 Read paths only in Phase 4: records are created by the verification workflow in Phase 8.
-PII is decrypted for the response and then masked when the viewer is not the creator, so
+All eight customer fields except the branch/account-type/deposit enums are encrypted at
+rest (`full_name`, `nrc_number`, `date_of_birth`, `phone_number`, `address`). PII is
+decrypted for the response and then masked when the viewer is not the creator, so
 neither ciphertext nor unnecessary plaintext reaches the browser.
 """
 
@@ -25,7 +27,14 @@ from app.models.enums import AccountType, Branch, RecordStatus
 from app.services.users import UserPublic
 
 CUSTOMERS = "customers"
-ENCRYPTED_FIELDS = ("nrc_number", "phone_number", "address")
+# Every customer-identifying or contact field is encrypted at rest (D32, D34, D45).
+ENCRYPTED_FIELDS = (
+    "full_name",
+    "nrc_number",
+    "date_of_birth",
+    "phone_number",
+    "address",
+)
 
 # Same Crockford-style alphabet as form IDs: no I, L, O or U.
 _ID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"

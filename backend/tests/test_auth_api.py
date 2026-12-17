@@ -197,3 +197,55 @@ def test_admin_can_log_in(users: FakeUserRepository) -> None:
 
     assert response.status_code == 200
     assert response.json()["user"]["role"] == "admin"
+
+
+def test_throttle_blocks_both_the_email_and_the_source_ip() -> None:
+    first_ip = TestClient(app, client=("203.0.113.10", 50000))
+    second_ip = TestClient(app, client=("203.0.113.11", 50000))
+
+    for _ in range(5):
+        response = first_ip.post(
+            "/api/auth/login",
+            json={"email": "clerk@example.com", "password": "wrong-password-2026"},
+        )
+        assert response.status_code == 401
+
+    # Same email from another IP is blocked by the per-email key.
+    blocked_email = second_ip.post(
+        "/api/auth/login",
+        json={"email": "clerk@example.com", "password": PASSWORD},
+    )
+    assert blocked_email.status_code == 429
+
+    # Another email from the first IP is blocked by the per-IP key.
+    blocked_ip = first_ip.post(
+        "/api/auth/login",
+        json={"email": "other@example.com", "password": PASSWORD},
+    )
+    assert blocked_ip.status_code == 429
+
+
+def test_failed_login_audit_stores_only_an_email_hash(audit: FakeAuditRepository) -> None:
+    login(email="nobody@example.com", password="wrong-password-2026")
+
+    event = audit.events[-1]
+    assert event["detail"]["result"] == "unknown_account"
+    assert "email" not in event["detail"]
+    assert len(event["detail"]["email_hash"]) == 16
+    assert "nobody@example.com" not in str(audit.events)
+
+
+def test_throttled_login_audit_stores_only_an_email_hash(
+    audit: FakeAuditRepository,
+) -> None:
+    for _ in range(5):
+        login(email="nobody@example.com", password="wrong-password-2026")
+
+    blocked = login(email="nobody@example.com", password="wrong-password-2026")
+
+    assert blocked.status_code == 429
+    event = audit.events[-1]
+    assert event["detail"]["result"] == "throttled"
+    assert "email" not in event["detail"]
+    assert len(event["detail"]["email_hash"]) == 16
+    assert "nobody@example.com" not in str(audit.events)

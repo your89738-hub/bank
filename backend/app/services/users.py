@@ -262,6 +262,41 @@ class UserRepository:
         )
         return result.matched_count == 1
 
+    async def restore_account(
+        self,
+        user_id: str,
+        *,
+        full_name: str,
+        role: UserRole,
+        branch: Branch | None,
+        is_active: bool,
+    ) -> UserPublic | None:
+        """Undo a concurrent update/delete that would have left zero active admins (D45).
+
+        `deleted_at` is cleared so a reverted soft delete brings the account back. The
+        token version is bumped again so any session issued around the race is revoked.
+        """
+        object_id = parse_user_id(user_id)
+        if object_id is None:
+            return None
+        now = datetime.now(UTC)
+        document = await self._collection.find_one_and_update(
+            {"_id": object_id},
+            {
+                "$set": {
+                    "full_name": full_name,
+                    "role": role.value,
+                    "branch": None if branch is None else branch.value,
+                    "is_active": is_active,
+                    "deleted_at": None,
+                    "updated_at": now,
+                },
+                "$inc": {"token_version": 1},
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+        return None if document is None else self._to_public(document)
+
     async def count_by_role(self) -> dict[str, int]:
         counts = {"admin": 0, "user": 0}
         cursor = self._collection.aggregate(

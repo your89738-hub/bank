@@ -71,7 +71,7 @@ def main() -> int:
             return 2
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL  {type(exc).__name__} code={getattr(exc, 'code', 'n/a')}")
-        print(f"      {str(exc)[:160]}")
+        print("      check network access and backend/.env credentials")
         return 3
     finally:
         client.close()

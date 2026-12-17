@@ -273,6 +273,7 @@ def test_download_returns_the_original_bytes(forms, storage) -> None:
     assert response.headers["content-type"] == "image/png"
     assert response.headers["content-disposition"].startswith("inline")
     assert response.headers["content-length"] == str(len(PNG))
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_general_user_cannot_download_another_users_image(forms) -> None:

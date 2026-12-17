@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from app.models.enums import Branch, ReportKind, RpaStatus
-from app.services.report_repository import UserLabel
+from app.services.report_repository import ReportRowLimitError, UserLabel
 from app.services.reports import (
     MAX_RANGE_DAYS,
     ReportParameterError,
@@ -302,6 +302,22 @@ def test_extraction_accuracy_report_uses_human_corrections() -> None:
     assert fields["Date of birth"]["agreement"] == "100.0%"
     assert fields["Date of birth"]["avg_confidence"] == "0.800"
     assert any("not the D28" in note for note in report.notes)
+
+
+def test_report_row_limit_is_mapped_to_a_parameter_error(monkeypatch) -> None:
+    repo = FakeReportRepository()
+
+    async def too_many(*args, **kwargs):
+        raise ReportRowLimitError("row limit exceeded")
+
+    monkeypatch.setattr(repo, "processing_data", too_many)
+
+    with pytest.raises(ReportParameterError, match="narrow the date range"):
+        asyncio.run(
+            ReportService(repo).build(  # type: ignore[arg-type]
+                ReportKind.DAILY_PROCESSING, now=NOW
+            )
+        )
 
 
 def test_rpa_success_report_summarises_attempts_and_failures() -> None:

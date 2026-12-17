@@ -123,3 +123,26 @@ def test_changing_a_password_requires_authentication() -> None:
     )
 
     assert response.status_code == 401
+
+
+def test_repeated_wrong_current_passwords_are_throttled() -> None:
+    token = old_token()
+    for _ in range(5):
+        response = client.post(
+            "/api/auth/password",
+            headers=auth(token),
+            json={
+                "current_password": "not-my-password",
+                "new_password": "Changed-2026-pass",
+            },
+        )
+        assert response.status_code == 400
+
+    blocked = client.post(
+        "/api/auth/password",
+        headers=auth(token),
+        json={"current_password": PASSWORD, "new_password": "Changed-2026-pass"},
+    )
+
+    assert blocked.status_code == 429
+    assert "Too many" in blocked.json()["detail"]

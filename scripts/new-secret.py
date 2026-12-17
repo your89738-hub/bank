@@ -9,6 +9,7 @@ so the script is safe to re-run after the file already has secrets.
 from __future__ import annotations
 
 import base64
+import os
 import secrets
 from pathlib import Path
 
@@ -18,6 +19,14 @@ REQUIRED = {
     "OPENFLOW_JWT_SECRET": lambda: secrets.token_urlsafe(48),
     "OPENFLOW_FIELD_ENCRYPTION_KEY": lambda: base64.b64encode(secrets.token_bytes(32)).decode(),
 }
+
+
+def _restrict_permissions() -> None:
+    """Keep the secret file readable/writable by its owner only where supported (D45)."""
+    try:
+        os.chmod(ENV_PATH, 0o600)
+    except OSError:
+        pass
 
 
 def main() -> int:
@@ -40,10 +49,12 @@ def main() -> int:
         added.append(name)
 
     if not added:
+        _restrict_permissions()
         print("PASS  all secrets already present; nothing to do")
         return 0
 
     ENV_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _restrict_permissions()
     print(f"PASS  added {len(added)} secret(s) to backend/.env: {', '.join(added)}")
     print("      restart the backend so the new values are loaded")
     return 0

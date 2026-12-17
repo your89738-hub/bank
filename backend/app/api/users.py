@@ -87,16 +87,34 @@ def _hashed(password: str) -> str:
         ) from exc
 
 
-async def _guard_last_admin(users: UserRepository, actor_id: str, target_id: str) -> None:
-    """Refuse to remove the only administrator."""
-    if actor_id == target_id:
+async def _restore_if_no_active_admin(
+    users: UserRepository,
+    *,
+    user_id: str,
+    full_name: str,
+    role: UserRole,
+    branch: Branch | None,
+    is_active: bool,
+) -> None:
+    """Converge after a concurrent last-admin change (D45).
+
+    The mutation has already happened; if no active administrator is left, the target is
+    restored to its previous state and the request fails with 409.
+    """
+    remaining = await users.count_accounts(role=UserRole.ADMIN, is_active=True)
+    if remaining > 0:
         return
-    admins = (await users.count_by_role()).get("admin", 0)
-    if admins <= 1:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="The last administrator cannot be changed or removed",
-        )
+    await users.restore_account(
+        user_id,
+        full_name=full_name,
+        role=role,
+        branch=branch,
+        is_active=is_active,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="The last administrator cannot be changed or removed",
+    )
 
 
 @router.get("", response_model=UserPage)
@@ -181,6 +199,12 @@ async def update_user(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="No change was supplied",
         )
+    for field in ("full_name", "role", "is_active"):
+        if field in changes and changes[field] is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{field} cannot be null",
+            )
 
     if user_id == admin.id and (
         ("role" in changes and changes["role"] is not existing.role)
@@ -191,15 +215,9 @@ async def update_user(
             detail="You cannot demote or deactivate your own account",
         )
 
-    loses_admin = existing.role is UserRole.ADMIN and (
-        changes.get("role", UserRole.ADMIN) is not UserRole.ADMIN
-        or changes.get("is_active", True) is False
-    )
-    if loses_admin:
-        await _guard_last_admin(users, admin.id, user_id)
-
     resulting_role = changes.get("role", existing.role)
     resulting_branch = changes.get("branch", existing.branch)
+    resulting_active = changes.get("is_active", existing.is_active)
     if resulting_role is UserRole.USER and resulting_branch is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -213,6 +231,21 @@ async def update_user(
     updated = await users.update_account(user_id, flat)
     if updated is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    loses_active_admin = (
+        existing.role is UserRole.ADMIN
+        and existing.is_active
+        and (resulting_role is not UserRole.ADMIN or resulting_active is False)
+    )
+    if loses_active_admin:
+        await _restore_if_no_active_admin(
+            users,
+            user_id=user_id,
+            full_name=existing.full_name,
+            role=existing.role,
+            branch=existing.branch,
+            is_active=existing.is_active,
+        )
 
     await audit.record(
         action=AuditAction.USER_MANAGE,
@@ -270,11 +303,19 @@ async def delete_user(
     existing = await users.find_by_id(user_id)
     if existing is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    if existing.role is UserRole.ADMIN:
-        await _guard_last_admin(users, admin.id, user_id)
 
     if not await users.soft_delete(user_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    if existing.role is UserRole.ADMIN and existing.is_active:
+        await _restore_if_no_active_admin(
+            users,
+            user_id=user_id,
+            full_name=existing.full_name,
+            role=existing.role,
+            branch=existing.branch,
+            is_active=existing.is_active,
+        )
 
     await audit.record(
         action=AuditAction.USER_MANAGE,

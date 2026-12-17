@@ -13,6 +13,8 @@ from typing import Any
 
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.core.config import settings
+
 BANK_FORMS = "bank_forms"
 EXTRACTED_DATA = "extracted_data"
 CUSTOMERS = "customers"
@@ -50,8 +52,14 @@ class ExtractionData:
     approvals: list[dict[str, Any]] = field(default_factory=list)
 
 
+class ReportRowLimitError(Exception):
+    """A report query matched more rows than the configured bound (D45)."""
+
+
 class ReportRepository:
-    def __init__(self, database: AsyncDatabase) -> None:
+    def __init__(
+        self, database: AsyncDatabase, *, max_rows: int | None = None
+    ) -> None:
         self._forms = database[BANK_FORMS]
         self._extractions = database[EXTRACTED_DATA]
         self._customers = database[CUSTOMERS]
@@ -59,9 +67,11 @@ class ReportRepository:
         self._rpa = database[RPA_LOGS]
         self._audit = database[AUDIT_LOGS]
         self._users = database[USERS]
+        limit = settings.report_max_rows if max_rows is None else max_rows
+        self._max_rows = max(1, limit)
 
-    @staticmethod
     async def _between(
+        self,
         collection: Any,
         start: datetime,
         end: datetime,
@@ -75,7 +85,10 @@ class ReportRepository:
         if extra:
             query.update(extra)
         cursor = collection.find(query, projection=projection)
-        return await cursor.to_list(length=None)
+        rows = await cursor.to_list(length=self._max_rows + 1)
+        if len(rows) > self._max_rows:
+            raise ReportRowLimitError("report query exceeded the configured row limit")
+        return rows
 
     async def processing_data(self, start: datetime, end: datetime) -> ProcessingData:
         forms = await self._between(
@@ -175,6 +188,7 @@ class ReportRepository:
                     "last_at": {"$max": "$created_at"},
                 }
             },
+            {"$limit": self._max_rows + 1},
         ]
         cursor = self._audit.aggregate(pipeline)
         rows: list[dict[str, Any]] = []
@@ -188,6 +202,8 @@ class ReportRepository:
                     "last_at": result.get("last_at"),
                 }
             )
+        if len(rows) > self._max_rows:
+            raise ReportRowLimitError("report query exceeded the configured row limit")
         return rows
 
     async def user_labels(self) -> list[UserLabel]:
@@ -202,7 +218,7 @@ class ReportRepository:
                 "is_active": 1,
                 "deleted_at": 1,
             },
-        )
+        ).limit(self._max_rows + 1)
         labels: list[UserLabel] = []
         async for document in cursor:
             labels.append(
@@ -216,6 +232,8 @@ class ReportRepository:
                     deleted=document.get("deleted_at") is not None,
                 )
             )
+        if len(labels) > self._max_rows:
+            raise ReportRowLimitError("report query exceeded the configured row limit")
         return labels
 
     async def rpa_rows(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
@@ -241,5 +259,6 @@ __all__ = [
     "ExtractionData",
     "ProcessingData",
     "ReportRepository",
+    "ReportRowLimitError",
     "UserLabel",
 ]

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 
-from app.core.crypto import is_encrypted
+import pytest
+
+from app.core.crypto import DecryptionError, get_cipher, is_encrypted
 from app.models.enums import AccountType, Branch
 from app.services.customers import (
     ENCRYPTED_FIELDS,
@@ -12,7 +14,13 @@ from app.services.customers import (
     encrypt_customer_fields,
     new_customer_id,
 )
-from app.services.verifications import decrypt_changes, encrypt_changes
+from app.services.verifications import (
+    SENSITIVE_CHANGE_FIELDS,
+    decrypt_changes,
+    decrypt_note,
+    encrypt_changes,
+    encrypt_note,
+)
 
 PLAIN = {
     "full_name": "Aung Aung",
@@ -37,16 +45,13 @@ def test_customer_id_is_a_business_identifier() -> None:
 def test_sensitive_customer_fields_are_encrypted_before_insert() -> None:
     encrypted = encrypt_customer_fields(PLAIN)
 
-    assert is_encrypted(encrypted["nrc_number"])
-    assert is_encrypted(encrypted["phone_number"])
-    assert is_encrypted(encrypted["address"])
-    assert encrypted["full_name"] == "Aung Aung"
-    assert encrypted["date_of_birth"] == "1990-05-04"
     assert encrypted["initial_deposit"] == 50000
     assert decrypt_customer_fields(encrypted) == PLAIN
     for field in ENCRYPTED_FIELDS:
-        assert "12/ABC" not in encrypted[field]
-        assert "0977" not in encrypted[field]
+        assert is_encrypted(encrypted[field])
+        assert encrypted[field] != PLAIN[field]
+    for plaintext in ("Aung Aung", "12/ABC(N)123456", "1990-05-04", "09771234567", "No. 12"):
+        assert plaintext not in str(encrypted)
 
 
 def test_encrypting_none_values_is_safe() -> None:
@@ -76,7 +81,10 @@ def test_sensitive_corrections_are_encrypted_in_the_verification_log() -> None:
     assert is_encrypted(encrypted[0]["previous"])
     assert is_encrypted(encrypted[0]["corrected"])
     assert encrypted[0]["previous"] != encrypted[0]["corrected"]
-    assert encrypted[1] == changes[1]
+    assert encrypted[1]["field"] == "full_name"
+    assert encrypted[1]["previous"] is None
+    assert is_encrypted(encrypted[1]["corrected"])
+    assert "Aung Aung" not in str(encrypted)
     assert decrypt_changes(encrypted) == changes
 
 
@@ -90,3 +98,34 @@ def test_changes_with_different_fields_use_different_aad() -> None:
 
     assert encrypted[0]["corrected"] != encrypted[1]["corrected"]
     assert decrypt_changes(encrypted) == changes
+
+
+def test_full_name_and_date_of_birth_are_sensitive_change_fields() -> None:
+    assert "full_name" in SENSITIVE_CHANGE_FIELDS
+    assert "date_of_birth" in SENSITIVE_CHANGE_FIELDS
+    changes = [
+        {"field": "full_name", "previous": "Aung", "corrected": "Aung Aung"},
+        {"field": "date_of_birth", "previous": "1990-05-04", "corrected": "1990-05-05"},
+    ]
+
+    encrypted = encrypt_changes(changes)
+
+    assert all(
+        is_encrypted(change[direction])
+        for change in encrypted
+        for direction in ("previous", "corrected")
+    )
+    assert decrypt_changes(encrypted) == changes
+
+
+def test_verification_note_is_encrypted_and_legacy_plaintext_passes_through() -> None:
+    note = encrypt_note("NRC card is slightly damaged")
+
+    assert note is not None and is_encrypted(note)
+    assert "damaged" not in note
+    assert decrypt_note(note) == "NRC card is slightly damaged"
+    assert decrypt_note("legacy plaintext note") == "legacy plaintext note"
+    assert decrypt_note(None) is None
+    assert encrypt_note(None) is None
+    with pytest.raises(DecryptionError):
+        get_cipher().decrypt("verification.other", note)

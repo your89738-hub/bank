@@ -320,7 +320,8 @@ def test_decode_error_returns_422_and_marks_stages_failed(
     response = extract(clerk_headers())
 
     assert response.status_code == 422
-    assert "could not be decoded" in response.json()["detail"]
+    assert response.json()["detail"] == "The image could not be read as a bank form"
+    assert "decoded" not in response.text
     assert extractions.rows == []
     for stage in ("preprocess", "extract"):
         assert forms.stages[(FORM_ID, stage)][0] is StageState.FAILED
@@ -340,7 +341,10 @@ def test_engine_failure_returns_503_and_is_audited(
     response = extract(clerk_headers())
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "Extraction engine failed (RuntimeError)"
+    assert response.json()["detail"] == (
+        "The extraction engine is temporarily unavailable; try again shortly"
+    )
+    assert "RuntimeError" not in response.text
     assert extractions.rows == []
     assert forms.stages[(FORM_ID, "preprocess")][0] is StageState.FAILED
     assert forms.stages[(FORM_ID, "extract")][0] is StageState.FAILED
@@ -369,6 +373,7 @@ def test_engine_contract_violation_returns_500_and_marks_extract_failed(
     response = extract(clerk_headers())
 
     assert response.status_code == 500
+    assert response.json()["detail"] == "Extraction failed"
     assert extractions.rows == []
     assert forms.stages[(FORM_ID, "preprocess")][0] is StageState.DONE
     assert forms.stages[(FORM_ID, "extract")][0] is StageState.FAILED

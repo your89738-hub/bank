@@ -1,4 +1,4 @@
-"""Login throttle: in-process fallback, Redis sharing and fail-safe behaviour (D33/D44)."""
+"""Login throttle: in-process fallback, Redis sharing and fail-safe behaviour (D33/D44/D45)."""
 
 from __future__ import annotations
 
@@ -71,6 +71,47 @@ class FakeRedis:
         for name in list(self.sets):
             if name.startswith(prefix):
                 yield name
+
+    def _prune(self, name: str, cutoff: float) -> None:
+        entries = self.sets.get(name)
+        if not entries:
+            return
+        for member in [m for m, score in entries.items() if score <= cutoff]:
+            del entries[member]
+        if not entries:
+            self.sets.pop(name, None)
+
+    async def eval(self, script: str, numkeys: int, *args: Any) -> int:
+        """Emulate the two Lua scripts in `app.core.throttle` against the fake sets."""
+        self._maybe_fail("eval")
+        keys = list(args[:numkeys])
+        argv = list(args[numkeys:])
+        if "ZADD" in script:
+            now = float(argv[0])
+            cutoff = float(argv[1])
+            window = int(float(argv[2]))
+            max_failures = int(float(argv[3]))
+            member = str(argv[4])
+            for key in keys:
+                self._prune(key, cutoff)
+                if len(self.sets.get(key, {})) >= max_failures:
+                    return 0
+            for key in keys:
+                self.sets.setdefault(key, {})[member] = now
+                self.expiries[key] = window
+            return 1
+        if "ZREM" in script:
+            member = str(argv[0])
+            for key in keys:
+                entries = self.sets.get(key)
+                if not entries:
+                    continue
+                entries.pop(member, None)
+                if not entries:
+                    self.sets.pop(key, None)
+                    self.expiries.pop(key, None)
+            return 1
+        raise AssertionError("unexpected script")
 
     async def aclose(self) -> None:
         self.closed = True
@@ -225,3 +266,112 @@ def test_injected_client_is_not_closed_by_the_throttle() -> None:
     throttle = make_throttle(redis)
     run(throttle.aclose())
     assert redis.closed is False
+
+
+def test_reserve_blocks_atomically_across_keys_and_release_frees_them() -> None:
+    redis = FakeRedis()
+    first = make_throttle(redis, max_failures=1)
+    second = make_throttle(redis, max_failures=1)
+
+    token = run(first.reserve(["email:a@example.com", "ip:203.0.113.10"]))
+
+    # The second worker sees the shared Redis counters; a failed reservation on
+    # ["email", "other-ip"] must not leave the other IP incremented.
+    with pytest.raises(TooManyAttempts):
+        run(second.reserve(["email:a@example.com", "ip:203.0.113.11"]))
+    assert second.local_key_count == 0
+
+    # Releasing the reservation frees both keys.
+    run(first.release(["email:a@example.com", "ip:203.0.113.10"], token))
+    new_token = run(second.reserve(["email:b@example.com", "ip:203.0.113.11"]))
+    assert new_token
+
+    stored = list(redis.sets)
+    assert len(stored) == 2
+    for name in stored:
+        assert name.startswith(REDIS_KEY_PREFIX)
+        assert "example.com" not in name
+        assert "203.0.113" not in name
+
+
+def test_release_keeps_earlier_failures_counted() -> None:
+    redis = FakeRedis()
+    throttle = make_throttle(redis, max_failures=2)
+
+    run(throttle.record_failure(KEY))
+    token = run(throttle.reserve([KEY]))
+    with pytest.raises(TooManyAttempts):
+        run(throttle.reserve([KEY]))
+
+    run(throttle.release([KEY], token))
+    # One earlier failure remains on both the local and Redis stores.
+    restored = run(throttle.reserve([KEY]))
+    with pytest.raises(TooManyAttempts):
+        run(throttle.reserve([KEY]))
+    assert restored
+
+
+def test_local_store_is_bounded_and_evicts_oldest_keys() -> None:
+    throttle = make_throttle(max_failures=1, max_keys=2)
+
+    run(throttle.reserve(["email:k1@example.com"]))
+    run(throttle.reserve(["email:k2@example.com"]))
+    run(throttle.reserve(["email:k3@example.com"]))
+
+    assert throttle.local_key_count == 2
+    with pytest.raises(TooManyAttempts):
+        run(throttle.reserve(["email:k3@example.com"]))
+    # The oldest key was evicted, so it can be reserved again without growing memory.
+    assert run(throttle.reserve(["email:k1@example.com"]))
+    assert throttle.local_key_count == 2
+
+    with pytest.raises(ValueError):
+        LoginThrottle(max_keys=0)
+
+
+def test_redis_failure_reserve_falls_back_to_local_and_respects_cooldown() -> None:
+    now = {"value": 100.0}
+    redis = FakeRedis(fail=True)
+    throttle = make_throttle(
+        redis,
+        max_failures=2,
+        clock=lambda: 2_000.0,
+        monotonic=lambda: now["value"],
+        failure_cooldown_seconds=30.0,
+    )
+
+    run(throttle.reserve(["email:a@example.com"]))
+    run(throttle.reserve(["email:a@example.com"]))
+    with pytest.raises(TooManyAttempts):
+        run(throttle.reserve(["email:a@example.com"]))
+
+    assert redis.calls == ["eval"]
+
+    now["value"] += 31
+    run(throttle.reserve(["email:b@example.com"]))
+    assert len(redis.calls) == 2
+
+
+def test_missing_redis_package_reserve_falls_back_to_local(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(sys.modules, "redis.asyncio", None)
+    throttle = LoginThrottle(redis_url="redis://127.0.0.1:6379/0", max_failures=1)
+
+    assert run(throttle.reserve(["email:a@example.com"]))
+    with pytest.raises(TooManyAttempts):
+        run(throttle.reserve(["email:a@example.com"]))
+
+
+def test_redis_reserve_timeout_falls_back_without_blocking() -> None:
+    class SlowEvalRedis(FakeRedis):
+        async def eval(self, script: str, numkeys: int, *args: Any) -> int:
+            await asyncio.sleep(1)
+            return 1
+
+    throttle = make_throttle(SlowEvalRedis(), max_failures=2, timeout_seconds=0.05)
+
+    assert run(throttle.reserve(["email:a@example.com"]))
+    assert run(throttle.reserve(["email:a@example.com"]))
+    with pytest.raises(TooManyAttempts):
+        run(throttle.reserve(["email:a@example.com"]))

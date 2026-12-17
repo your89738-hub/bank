@@ -10,8 +10,6 @@ venv
 frontend/node_modules
 frontend/dist
 frontend/dist-ssr
-backend/.env
-backend/.env.*
 backend/var
 uploads
 rpa/selectors.json
@@ -20,3 +18,21 @@ rpa/traces
 ui-reference
 docs
 *.log
+
+# Secret-bearing files: never copy env files, TLS material, keys or local config into
+# an image build context (D45).
+.env
+.env.*
+**/.env
+**/.env.*
+infra/nginx/certs
+infra/nginx/acme
+secrets
+**/secrets
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.crt
+**/*.cer
+**/*.jks
