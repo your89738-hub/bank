@@ -22,14 +22,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "rpa"))
 
-from app.core.db import close_async_client, get_database  # noqa: E402
-from app.services.audit import AuditRepository  # noqa: E402
-from app.services.customers import CustomerRepository  # noqa: E402
-from app.services.forms import FormRepository  # noqa: E402
-from app.services.rpa import RpaService  # noqa: E402
-from app.services.rpa_logs import RpaRepository  # noqa: E402
-from app.services.rpa_worker import RpaWorker  # noqa: E402
-from bank_portal import PlaywrightBankPortal, load_portal_settings  # noqa: E402
+from app.core.db import close_async_client, get_database
+from app.services.audit import AuditRepository
+from app.services.customers import CustomerRepository
+from app.services.forms import FormRepository
+from app.services.rpa import RpaService
+from app.services.rpa_logs import RpaRepository
+from app.services.rpa_worker import RpaWorker
+
+from bank_portal import PlaywrightBankPortal, load_portal_settings
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

@@ -10,16 +10,19 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from bank_portal import (  # noqa: E402
+from bank_portal import (
+    REQUIRED_FIELDS,
     Credentials,
     PlaywrightBankPortal,
     PortalConfigError,
-    PortalSubmissionError,
     PortalSettings,
-    REQUIRED_FIELDS,
+    PortalSubmissionError,
+    PortalUnavailable,
     SelectorProfile,
+    _PlaywrightResources,
     field_values,
     load_credentials,
+    load_portal_settings,
 )
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "selectors.example.json"
@@ -196,3 +199,148 @@ def test_portal_errors_do_not_expose_credentials_or_customer_values() -> None:
     assert message == "bank portal submission failed"
     assert "portal-password-1" not in message
     assert "09771234567" not in message
+
+
+def test_profile_file_and_payload_shape_are_validated(tmp_path) -> None:
+    import json
+
+    with pytest.raises(PortalConfigError, match="could not be read"):
+        SelectorProfile.from_file(tmp_path / "missing.json")
+
+    not_object = tmp_path / "array.json"
+    not_object.write_text("[]", encoding="utf-8")
+    with pytest.raises(PortalConfigError, match="JSON object"):
+        SelectorProfile.from_file(not_object)
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["fields"] = []
+    with pytest.raises(PortalConfigError, match="fields must be an object"):
+        SelectorProfile.from_dict(payload)
+
+
+def test_profile_rejects_unknown_fields_and_invalid_specs() -> None:
+    import json
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["fields"]["extra"] = {"selector": "#extra"}
+    with pytest.raises(PortalConfigError, match="unknown field selector"):
+        SelectorProfile.from_dict(payload)
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["fields"]["full_name"] = "not-an-object"
+    with pytest.raises(PortalConfigError, match="must be an object"):
+        SelectorProfile.from_dict(payload)
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["fields"]["full_name"]["action"] = "press"
+    with pytest.raises(PortalConfigError, match="unsupported action"):
+        SelectorProfile.from_dict(payload)
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["fields"]["date_of_birth"]["date_format"] = "mdy"
+    with pytest.raises(PortalConfigError, match="unsupported date_format"):
+        SelectorProfile.from_dict(payload)
+
+
+@pytest.mark.parametrize("timeout", ["15000", True, 100, 120_001])
+def test_profile_rejects_invalid_timeouts(timeout) -> None:
+    import json
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["timeout_ms"] = timeout
+    with pytest.raises(PortalConfigError, match="timeout_ms"):
+        SelectorProfile.from_dict(payload)
+
+
+def test_profile_rejects_invalid_headless_selectors_and_urls() -> None:
+    import json
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["headless"] = "yes"
+    with pytest.raises(PortalConfigError, match="headless"):
+        SelectorProfile.from_dict(payload)
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["username_selector"] = ""
+    with pytest.raises(PortalConfigError, match="username_selector is required"):
+        SelectorProfile.from_dict(payload)
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["password_selector"] = "x" * 501
+    with pytest.raises(PortalConfigError, match="too long"):
+        SelectorProfile.from_dict(payload)
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["login_url"] = ""
+    with pytest.raises(PortalConfigError, match="login_url is required"):
+        SelectorProfile.from_dict(payload)
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    del payload["logged_in_selector"]
+    del payload["success_selector"]
+    profile = SelectorProfile.from_dict(payload)
+    assert profile.logged_in_selector is None
+    assert profile.success_selector is None
+
+
+def test_load_portal_settings_reads_env_and_profile(monkeypatch) -> None:
+    monkeypatch.setenv("OPENFLOW_RPA_USERNAME", "worker@example.com")
+    monkeypatch.setenv("OPENFLOW_RPA_PASSWORD", "portal-password-1")
+    settings = load_portal_settings(EXAMPLE)
+    assert settings.profile.fields["phone_number"].selector == "#phoneNumber"
+    assert settings.credentials.username == "worker@example.com"
+
+
+def test_playwright_missing_is_reported_as_unavailable(monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "playwright", None)
+    portal = PlaywrightBankPortal(
+        PortalSettings(
+            SelectorProfile.from_file(EXAMPLE),
+            Credentials(username="worker@example.com", password="portal-password-1"),
+        )
+    )
+    with (
+        pytest.raises(PortalUnavailable, match="Playwright is not installed"),
+        portal._browser_page(),
+    ):
+        pass
+
+
+def test_resource_cleanup_continues_after_a_close_error() -> None:
+    calls: list[str] = []
+
+    def fail_context_close() -> None:
+        calls.append("context")
+        raise RuntimeError("context close failed")
+
+    resources = _PlaywrightResources(
+        SimpleNamespace(stop=lambda: calls.append("playwright")),
+        SimpleNamespace(close=lambda: calls.append("browser")),
+        SimpleNamespace(close=fail_context_close),
+    )
+
+    resources.close()
+
+    assert calls == ["context", "browser", "playwright"]
+
+
+def test_submit_supports_check_action() -> None:
+    import json
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["fields"]["account_type"] = {"selector": "#agree", "action": "check"}
+    profile = SelectorProfile.from_dict(payload)
+    page = FakePage()
+    portal = PlaywrightBankPortal(
+        PortalSettings(
+            profile,
+            Credentials(username="worker@example.com", password="portal-password-1"),
+        ),
+        page_factory=lambda: page,
+    )
+    account = customer()
+    account.account_type = "True"
+
+    portal.submit(account)
+
+    assert ("check", "#agree") in page.calls

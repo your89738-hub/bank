@@ -218,8 +218,8 @@ Production env template: `.env.production.example`; the production stack also ne
 # run
 ..\.venv\Scripts\uvicorn.exe app.main:app --reload
 
-# tests (no network; the database is stubbed)
-..\.venv\Scripts\python.exe -m pytest
+# tests (no network; the database is stubbed) with coverage gate
+..\.venv\Scripts\python.exe -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80
 
 # full API journey end to end against in-memory fakes (no Atlas or Docker)
 ..\.venv\Scripts\python.exe -m pytest tests\test_e2e_api.py

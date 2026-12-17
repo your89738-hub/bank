@@ -32,6 +32,19 @@ and installable later.
 npm run build
 ```
 
+`npm run build` runs `tsc --noEmit` and the Vite production build.
+
+## Unit tests
+
+```powershell
+npm test
+```
+
+Vitest (Node environment) covers `src/format.ts` and the API wrapper in `src/api.ts`
+(token storage, auth header, query filtering, upload, 401 handling/unsubscribe, error
+parsing, network failure, 204 and binary responses, report export URLs). This is a
+unit gate only; there is no frontend coverage threshold (D47).
+
 ## Phase 9 and 10 pages
 
 - **RPA activity** (`/rpa`, all signed-in users; `src/pages/RpaPage.tsx`) — summary
@@ -55,7 +68,11 @@ downloads.
 
 ```powershell
 npx playwright install chromium   # once per machine
+npm test                          # Vitest unit tests
+npm run build
 npm run test:e2e
 ```
 
 Real-stack E2E against Atlas, Redis, MinIO and the RPA worker remains a separate gate.
+The full repository gate runner is `..\.venv\Scripts\python.exe ..\scripts\qa.py`; see
+`../docs/QA.md`.

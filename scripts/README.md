@@ -4,7 +4,8 @@ Developer and operations helpers. Nothing here contains secrets.
 
 | Script | Purpose | Safe to re-run |
 |--------|---------|----------------|
-| `setup.ps1` | Create `.venv` and install backend + AI-engine dependencies | yes |
+| `setup.ps1` | Create `.venv` and install backend + AI-engine dependencies (includes pytest-cov and Ruff via backend `dev` extras) | yes |
+| `qa.py` | Run every release gate: tracked-file hygiene, Ruff, pytest + coverage floor, frontend unit tests/build/mocked E2E (D47) | yes |
 | `check-db.py` | Ping Atlas and report whether the credentials are accepted | yes |
 | `init-db.py` | Create the ten §6 collections and their indexes (D31) | yes |
 | `new-secret.py` | Add missing `OPENFLOW_JWT_SECRET` / `OPENFLOW_FIELD_ENCRYPTION_KEY` to `backend/.env` | yes |
@@ -15,6 +16,9 @@ Developer and operations helpers. Nothing here contains secrets.
 ```powershell
 # environment
 .\scripts\setup.ps1
+
+# quality gates (all components; --skip-e2e if Chromium is not installed)
+.\.venv\Scripts\python.exe scripts\qa.py
 
 # database (run from backend/ so `.env` is found)
 cd backend

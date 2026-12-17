@@ -5,13 +5,13 @@ forms, lets a human verify and correct them, stores approved records in MongoDB 
 and automates entry into authorised banking software.
 
 **The authoritative specification is [`ARCHITECTURE.md`](ARCHITECTURE.md).** Every change
-must match it, including the binding decisions D1–D46.
+must match it, including the binding decisions D1–D47.
 
 ## Status
 
 | Item | State |
 |------|-------|
-| Specification | v2.12 — decisions D1–D46 recorded |
+| Specification | v2.13 — decisions D1–D47 recorded |
 | Implementation | Phases 1–10 done (2026-12-14 … 2026-12-17) |
 | Database | MongoDB Atlas — database `openflow`, ten collections with indexes (D31) |
 | Auth | Argon2id + JWT, admin/user roles, audit trail (D33) |
@@ -23,6 +23,7 @@ must match it, including the binding decisions D1–D46.
 | Reporting | Five administrator-only reports with Excel/PDF exports recorded in the audit trail (D43) |
 | Scope | Structured extraction only (D18); single form template (D27); accuracy gate pending the 200-form corpus (D20, D28) |
 | Deployment | Docker Compose on Ubuntu Server with Nginx TLS gateway, internal Redis/MinIO, backend image and runbooks (D44); live host pending |
+| QA | Ruff for all Python, pytest with 80% coverage floor (backend, AI engine, RPA portal adapter), frontend Vitest unit tests, TypeScript build, mocked Playwright E2E, `scripts/qa.py` and GitHub Actions CI (D47); real-stack E2E and real-form corpus pending |
 
 ## Repository layout
 
@@ -76,6 +77,20 @@ cd infra
 copy .env.example .env
 docker compose up -d
 ```
+
+## Quality gates
+
+```powershell
+# all gates (Python lint/tests/coverage, frontend unit tests/build, mocked Playwright E2E)
+.\.venv\Scripts\python.exe scripts\qa.py
+
+# without browser E2E
+.\.venv\Scripts\python.exe scripts\qa.py --skip-e2e
+```
+
+CI runs the same gates in `.github/workflows/ci.yml`. See [`docs/QA.md`](docs/QA.md)
+for the gate list, coverage floors, CI jobs and known limits (real-stack E2E, the D20
+corpus and live RPA verification are still manual/pending).
 
 ## Conventions
 

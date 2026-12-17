@@ -15,10 +15,9 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent / "backend"
 sys.path.insert(0, str(BACKEND))
 
-from pymongo import MongoClient  # noqa: E402
-
-from app.core.config import settings  # noqa: E402
-from app.core.db import has_embedded_credentials  # noqa: E402
+from app.core.config import settings
+from app.core.db import has_embedded_credentials
+from pymongo import MongoClient
 
 
 def main() -> int:

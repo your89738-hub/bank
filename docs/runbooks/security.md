@@ -6,22 +6,39 @@ infrastructure.
 
 ## Automated checks
 
-Run from the repo root (PowerShell shown):
+The unified runner (D47) executes every automated gate below, including the tracked
+secret/artifact check, Ruff for all Python components, pytest with 80% coverage
+floors, frontend unit tests/build and mocked Playwright E2E:
+
+```powershell
+# from the repo root
+.\.venv\Scripts\python.exe scripts\qa.py
+# Python-only (the CI python job): --skip-frontend; no Chromium: --skip-e2e
+```
+
+Individual commands, limits and CI details are in [`../QA.md`](../QA.md). Component
+commands (PowerShell shown):
 
 ```powershell
 cd backend
-..\.venv\Scripts\python.exe -m pytest -q
-..\.venv\Scripts\python.exe -m ruff check app tests
+..\.venv\Scripts\python.exe -m pytest -q --cov=app --cov-fail-under=80
+..\.venv\Scripts\ruff.exe check app tests
 
 cd ..\rpa
-..\.venv\Scripts\python.exe -m pytest tests -q
+..\.venv\Scripts\python.exe -m pytest -q tests --cov=bank_portal --cov-fail-under=80
+..\.venv\Scripts\ruff.exe check .
 
 cd ..\ai-engine
-..\.venv\Scripts\python.exe -m pytest -q
-..\.venv\Scripts\python.exe -m ruff check .
+..\.venv\Scripts\python.exe -m pytest -q --cov=pipeline --cov-fail-under=80
+..\.venv\Scripts\ruff.exe check .
+
+cd ..\scripts
+..\.venv\Scripts\ruff.exe check .
 
 cd ..\frontend
+npm test
 npm run build
+npm run test:e2e
 ```
 
 `backend/tests/test_security.py`, `test_security_headers.py`, `test_throttle.py`,
@@ -32,8 +49,10 @@ keys), password-change throttling, production config validation, security header
 PII masking/encryption (including `full_name`, `date_of_birth` and verification notes),
 legacy re-encryption, audit append-only access, bounded reports, last-admin race
 handling, admin-only reports/exports and export auditing. RPA tests cover HTTPS and
-embedded-credential rejection. Frontend has no inline `style=` attributes and no
-`localStorage` token storage; the strict CSP must stay intact.
+embedded-credential rejection, selector/credential validation, redaction and the
+worker CLI error boundary. Frontend unit tests cover formatting and the API wrapper;
+mocked Playwright E2E covers the main UI flows. The frontend has no inline `style=`
+attributes and no `localStorage` token storage; the strict CSP must stay intact.
 
 ## Controls in place
 

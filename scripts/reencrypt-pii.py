@@ -22,22 +22,21 @@ from typing import Any
 BACKEND = Path(__file__).resolve().parent.parent / "backend"
 sys.path.insert(0, str(BACKEND))
 
-from pymongo import MongoClient  # noqa: E402
-
-from app.core.config import settings  # noqa: E402
-from app.core.crypto import FieldCipher, is_encrypted  # noqa: E402
-from app.core.db import has_embedded_credentials  # noqa: E402
-from app.services.customers import CUSTOMERS, ENCRYPTED_FIELDS  # noqa: E402
-from app.services.extractions import (  # noqa: E402
+from app.core.config import settings
+from app.core.crypto import FieldCipher, is_encrypted
+from app.core.db import has_embedded_credentials
+from app.services.customers import CUSTOMERS, ENCRYPTED_FIELDS
+from app.services.extractions import (
     EXTRACTED_DATA,
     SENSITIVE_FIELDS,
     SENSITIVE_NRC_DIGIT_KEYS,
 )
-from app.services.verifications import (  # noqa: E402
+from app.services.verifications import (
     NOTE_AAD,
     SENSITIVE_CHANGE_FIELDS,
     VERIFICATION_LOGS,
 )
+from pymongo import MongoClient
 
 
 def parse_args() -> argparse.Namespace:

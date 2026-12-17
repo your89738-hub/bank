@@ -19,14 +19,13 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent / "backend"
 sys.path.insert(0, str(BACKEND))
 
-from pymongo import MongoClient  # noqa: E402
-from pymongo.errors import DuplicateKeyError  # noqa: E402
-
-from app.core.config import settings  # noqa: E402
-from app.core.db import has_embedded_credentials  # noqa: E402
-from app.core.security import hash_password, validate_password  # noqa: E402
-from app.models.enums import Branch, UserRole  # noqa: E402
-from app.services.users import normalise_email  # noqa: E402
+from app.core.config import settings
+from app.core.db import has_embedded_credentials
+from app.core.security import hash_password, validate_password
+from app.models.enums import Branch, UserRole
+from app.services.users import normalise_email
+from pymongo import MongoClient
+from pymongo.errors import DuplicateKeyError
 
 
 def parse_args() -> argparse.Namespace:

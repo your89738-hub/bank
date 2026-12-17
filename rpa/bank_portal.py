@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -149,7 +149,7 @@ class PortalSettings:
     credentials: Credentials
 
     def __repr__(self) -> str:
-        return f"PortalSettings(profile=<validated>, credentials=<redacted>)"
+        return "PortalSettings(profile=<validated>, credentials=<redacted>)"
 
 
 _ALLOW_HTTP_VALUES = {"1", "true", "yes", "on"}
@@ -251,10 +251,8 @@ class _PlaywrightResources:
             self._browser.close,
             self._playwright.stop,
         ):
-            try:
+            with suppress(Exception):  # cleanup must continue
                 close()
-            except Exception:  # noqa: BLE001 - cleanup must continue
-                continue
 
 
 class PlaywrightBankPortal:
@@ -349,15 +347,15 @@ class PlaywrightBankPortal:
 
 
 __all__ = [
-    "Credentials",
     "FIELD_ACTIONS",
+    "REQUIRED_FIELDS",
+    "Credentials",
     "FieldSpec",
     "PlaywrightBankPortal",
     "PortalConfigError",
     "PortalSettings",
     "PortalSubmissionError",
     "PortalUnavailable",
-    "REQUIRED_FIELDS",
     "SelectorProfile",
     "field_values",
     "load_credentials",

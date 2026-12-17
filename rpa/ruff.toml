@@ -1,0 +1,9 @@
+# Ruff configuration for the RPA worker, adapter and tests.
+# `bank_portal` is a local module in this folder; `app` is imported from `backend/`
+# after the worker adds it to `sys.path`, so it is grouped separately.
+line-length = 100
+target-version = "py311"
+
+[lint.isort]
+known-first-party = ["bank_portal"]
+known-third-party = ["app"]

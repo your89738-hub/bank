@@ -144,12 +144,15 @@ validation; their results are not a substitute for the corpus measurement.
 From `ai-engine/`:
 
 ```powershell
-..\.venv\Scripts\python.exe -m pytest -q
+..\.venv\Scripts\python.exe -m pytest -q --cov=pipeline --cov-report=term-missing --cov-fail-under=80
 ..\.venv\Scripts\ruff.exe check .
 ..\.venv\Scripts\python.exe -m pipeline path\to\form.png
 ..\.venv\Scripts\python.exe tools\synthetic_form.py --blank --output preview.png
 ..\.venv\Scripts\python.exe tools\train_digit_model.py --data-dir <mnist gz dir>
 ```
+
+The repository-wide gate runner is `..\.venv\Scripts\python.exe ..\scripts\qa.py`
+(see `../docs/QA.md`).
 
 Development tools live in `tools/` and are never imported by the runtime. The installed
 Python 3.14.8 environment runs the stack (OpenCV/NumPy/Pillow), so the D30 Python 3.11

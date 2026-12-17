@@ -23,6 +23,21 @@ contacts the banking portal for a draft, rejected or soft-deleted record.
   `OPENFLOW_RPA_USERNAME` and `OPENFLOW_RPA_PASSWORD`. They are never committed or put in
   `backend/.env`.
 
+## Quality checks
+
+From `rpa/` (no browser or live portal is needed for these tests; Playwright is
+imported lazily):
+
+```powershell
+..\.venv\Scripts\ruff.exe check .
+..\.venv\Scripts\python.exe -m pytest -q tests --cov=bank_portal --cov-report=term-missing --cov-fail-under=80
+```
+
+`tests/test_bank_portal.py` covers selector/credential validation, HTTPS enforcement,
+redaction, field mapping and submit actions; `tests/test_worker.py` covers CLI argument
+parsing and the sanitised top-level error boundary. The repository-wide runner is
+`..\.venv\Scripts\python.exe ..\scripts\qa.py` (see `../docs/QA.md`).
+
 ## Configure the bank portal
 
 1. Copy `selectors.example.json` to `selectors.json` (git-ignored) and replace the URLs,
