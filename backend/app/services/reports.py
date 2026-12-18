@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
 from app.models.enums import Branch, ReportKind, RpaStatus
+from app.models.fields import FIELD_LABELS, MACHINE_FIELDS
 from app.services.dashboard import LOCAL_TZ
 from app.services.report_models import (
     ReportColumn,
@@ -30,18 +31,6 @@ from app.services.report_repository import (
     UserLabel,
 )
 
-MACHINE_FIELDS = (
-    "date_of_birth",
-    "phone_number",
-    "account_type",
-    "initial_deposit",
-)
-FIELD_LABELS = {
-    "date_of_birth": "Date of birth",
-    "phone_number": "Phone number",
-    "account_type": "Account type",
-    "initial_deposit": "Initial deposit",
-}
 MAX_RANGE_DAYS = 366
 MONTH_PATTERN = re.compile(r"^\d{4}-\d{2}$")
 
@@ -707,8 +696,8 @@ class ReportService:
                 ),
             ],
             notes=[
-                "Covers machine-read fields only: date of birth, phone number, account type and initial deposit.",
-                "Full name, address and NRC letters are human-entered by design (D18) and are excluded.",
+                "Covers the 14 machine-capable fields of the real M CB template (D48): date of birth, form date, account type, account type 2, account type 3, currency, gender, marital status, nationality, education, occupation, source of income, estimated annual income and minor date of birth.",
+                "Phone number, initial deposit, full name, NRC letters, address and the remaining extended fields are human-entered or uploader-owned by design (D18, D48) and are excluded.",
                 "Agreement is a production proxy from human corrections, not the D28 200-form corpus accuracy; no pass/fail threshold is set yet.",
             ],
         )

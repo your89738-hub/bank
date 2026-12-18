@@ -234,13 +234,26 @@ def _detect_quad(gray: np.ndarray, template: FormTemplate) -> PageDetection | No
     edges = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8), iterations=1)
     candidates.extend(_candidate_quads(edges, work_w, work_h, frame_aspect))
 
-    if not candidates:
-        return None
-
-    polygon_area, aspect_error, ordered = max(
-        candidates,
-        key=lambda item: item[0] * float(np.exp(-ASPECT_PENALTY * item[1])),
-    )
+    if candidates:
+        polygon_area, aspect_error, ordered = max(
+            candidates,
+            key=lambda item: item[0] * float(np.exp(-ASPECT_PENALTY * item[1])),
+        )
+    else:
+        fallback = _low_contrast_candidates(work, work_w, work_h, frame_aspect)
+        if fallback:
+            # Prefer a stable threshold response: later thresholds only replace the
+            # current pick when they add a meaningful area (1%), not scan noise.
+            chosen = fallback[0]
+            chosen_score = chosen[0] * float(np.exp(-ASPECT_PENALTY * chosen[1]))
+            for candidate in fallback[1:]:
+                score = candidate[0] * float(np.exp(-ASPECT_PENALTY * candidate[1]))
+                if score > chosen_score * 1.01:
+                    chosen = candidate
+                    chosen_score = score
+            polygon_area, aspect_error, ordered = chosen
+        else:
+            return None
     ordered = ordered / scale
     area_ratio = polygon_area / work_area
     confidence = max(0.55, min(0.96, 0.94 - 0.35 * aspect_error))
@@ -251,6 +264,70 @@ def _detect_quad(gray: np.ndarray, template: FormTemplate) -> PageDetection | No
         corners=corners,
         area_ratio=round(area_ratio, 4),
     )
+
+
+# Low-contrast scans (e.g. a clean 200-DPI render of the printed form) can fail
+# Otsu/Canny structure detection because the printed frame is only ~25 grey levels
+# below the paper. Only when the primary pass finds no quad, sweep a fixed range of
+# absolute thresholds on the resized greyscale image with a small closing kernel.
+LOW_CONTRAST_THRESHOLDS = tuple(range(190, 221, 5))
+LOW_CONTRAST_KERNEL = np.ones((3, 3), np.uint8)
+
+
+def _robust_rect_quad(contour: np.ndarray) -> np.ndarray | None:
+    rect = cv2.minAreaRect(contour)
+    (_, _), (rect_w, rect_h), angle = rect
+    if rect_w <= 0 or rect_h <= 0:
+        return None
+    normalized = abs(angle) % 90.0
+    normalized = min(normalized, 90.0 - normalized)
+    # Nearly axis-aligned frames use their bounding rectangle so a blank reference
+    # scan warps to itself without a needless sub-pixel rotation.
+    if normalized < 2.0:
+        x, y, w, h = cv2.boundingRect(contour)
+        corners = np.float32([[x, y], [x + w, y], [x + w, y + h], [x, y + h]])
+    else:
+        corners = np.float32(cv2.boxPoints(rect))
+    try:
+        return _order_corners(corners)
+    except ValueError:
+        return None
+
+
+def _low_contrast_candidates(
+    work: np.ndarray, image_width: int, image_height: int, frame_aspect: float
+) -> list[tuple[float, float, np.ndarray]]:
+    image_area = float(image_width * image_height)
+    found: list[tuple[float, float, np.ndarray]] = []
+    for threshold in LOW_CONTRAST_THRESHOLDS:
+        _, binary = cv2.threshold(work, threshold, 255, cv2.THRESH_BINARY_INV)
+        closed = cv2.morphologyEx(
+            binary, cv2.MORPH_CLOSE, LOW_CONTRAST_KERNEL, iterations=1
+        )
+        contours, _ = cv2.findContours(closed, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+        best: tuple[float, float, float, np.ndarray] | None = None
+        for contour in contours:
+            area = float(cv2.contourArea(contour))
+            if area < 0.20 * image_area:
+                continue
+            ordered = _robust_rect_quad(contour)
+            if ordered is None:
+                continue
+            polygon_area = _polygon_area(ordered)
+            x0, y0 = ordered.min(axis=0)
+            x1, y1 = ordered.max(axis=0)
+            if (x1 - x0) < 0.45 * image_width or (y1 - y0) < 0.45 * image_height:
+                continue
+            aspect = _side_aspect(ordered)
+            if aspect is None:
+                continue
+            error = _aspect_error(aspect, frame_aspect)
+            score = polygon_area * float(np.exp(-ASPECT_PENALTY * error))
+            if best is None or score > best[0]:
+                best = (score, polygon_area, error, ordered)
+        if best is not None:
+            found.append((best[1], best[2], best[3]))
+    return found
 
 
 def _ink_bbox(gray: np.ndarray) -> tuple[float, float, float, float] | None:

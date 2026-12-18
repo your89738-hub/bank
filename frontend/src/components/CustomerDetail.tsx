@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react'
 
 import { ApiError, api } from '../api'
-import { formatDate, formatKyat } from '../format'
+import {
+  FIELD_GROUPS,
+  FIELD_LABELS,
+  displayFieldValue,
+  type FieldKey,
+} from '../fields'
+import { formatDate } from '../format'
 import type { Customer } from '../types'
 import { Modal, Notice, StatusPill } from './ui'
 
@@ -19,6 +25,11 @@ function Field({ label, value }: { label: string; value: string }) {
       <strong>{value}</strong>
     </div>
   )
+}
+
+function fieldValue(record: Customer, field: FieldKey): string {
+  const text = displayFieldValue(field, record[field])
+  return text === '' ? '—' : text
 }
 
 export function CustomerDetail({
@@ -141,16 +152,24 @@ export function CustomerDetail({
             </div>
           </div>
 
-          <div className="detail-grid">
-            <Field label="Full name" value={record.full_name} />
-            <Field label="NRC number" value={record.nrc_number} />
-            <Field label="Date of birth" value={formatDate(record.date_of_birth)} />
-            <Field label="Phone number" value={record.phone_number} />
-            <Field label="Address" value={record.address} />
-            <Field label="Branch" value={record.branch} />
-            <Field label="Account type" value={record.account_type} />
-            <Field label="Initial deposit" value={formatKyat(record.initial_deposit)} />
-          </div>
+          {record.masked && (
+            <p className="mask-note">Some values are masked for this view.</p>
+          )}
+
+          {FIELD_GROUPS.map((group) => (
+            <section className="detail-group" key={group.id}>
+              <h4 className="detail-group-title">{group.title}</h4>
+              <div className="detail-grid">
+                {group.fields.map((field) => (
+                  <Field
+                    key={field}
+                    label={FIELD_LABELS[field]}
+                    value={fieldValue(record, field)}
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
         </>
       )}
 

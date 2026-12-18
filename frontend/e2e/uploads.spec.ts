@@ -25,18 +25,30 @@ test('uploads a scan, extracts a draft, and approves it into a customer', async 
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText('scan.png')
   await expect(dialog.getByRole('img', { name: 'Scanned form scan.png' })).toBeVisible()
-  await expect(dialog.getByText('Verify the eight fields')).toBeVisible()
+  await expect(dialog.getByText('Verify the 45 fields')).toBeVisible()
 
-  await expect(dialog.getByLabel(/^Full name/)).toHaveValue('Aung Aung')
-  await expect(dialog.getByLabel(/^NRC number/)).toHaveValue('12/ABC(N)123456')
-  await expect(dialog.getByLabel(/^Date of birth/)).toHaveValue('1990-05-04')
-  await expect(dialog.getByLabel(/^Phone number/)).toHaveValue('09771234567')
-  await expect(dialog.getByLabel(/^Address/)).toHaveValue('No. 12, Meiktila')
-  await expect(dialog.getByLabel(/^Branch/)).toHaveValue('Meiktila')
-  await expect(dialog.getByLabel(/^Account type/)).toHaveValue('Savings')
-  await expect(dialog.getByLabel(/^Initial deposit/)).toHaveValue('50000')
+  await expect(dialog.getByLabel('Full name', { exact: true })).toHaveValue('Aung Aung')
+  await expect(dialog.getByLabel('NRC number', { exact: true })).toHaveValue('12/ABC(N)123456')
+  await expect(dialog.getByLabel('Date of birth', { exact: true })).toHaveValue('1990-05-04')
+  await expect(dialog.getByLabel('Phone number', { exact: true })).toHaveValue('09771234567')
+  await expect(dialog.getByLabel('Address', { exact: true })).toHaveValue('No. 12, Meiktila')
+  await expect(dialog.getByLabel('Branch', { exact: true })).toHaveValue('Meiktila')
+  await expect(dialog.getByLabel('Account type', { exact: true })).toHaveValue('Savings')
+  await expect(
+    dialog.getByLabel('Account type', { exact: true }).locator('option'),
+  ).toHaveText(['Select account type', 'Savings', 'Current', 'Call'])
+  await expect(dialog.getByLabel('Initial deposit', { exact: true })).toHaveValue('50000')
+  await expect(dialog.getByLabel('Form date', { exact: true })).toHaveValue('2026-12-17')
+  await expect(dialog.getByLabel('Currency', { exact: true })).toHaveValue('MMK')
+  await expect(dialog.getByLabel("Father's name", { exact: true })).toHaveValue('U Ba')
+  await expect(dialog.getByLabel('Occupation', { exact: true })).toHaveValue('Employed')
+  await expect(dialog.getByLabel('Estimated annual income', { exact: true })).toHaveValue(
+    '1-5 Mil',
+  )
+  await expect(dialog.getByLabel('Nominee name', { exact: true })).toHaveValue('Daw Mya')
 
-  await dialog.getByLabel(/^Note/).fill('Checked against the scan')
+  await dialog.getByLabel('Initial deposit', { exact: true }).fill('')
+  await dialog.getByLabel('Note', { exact: false }).fill('Checked against the scan')
   await dialog.getByRole('button', { name: 'Approve and save' }).click()
 
   await expect(dialog).toBeHidden()
@@ -55,11 +67,18 @@ test('uploads a scan, extracts a draft, and approves it into a customer', async 
       address: 'No. 12, Meiktila',
       branch: 'Meiktila',
       account_type: 'Savings',
-      initial_deposit: 50_000,
+      initial_deposit: null,
+      form_date: '2026-12-17',
+      currency: 'MMK',
+      account_type_2: null,
+      occupation: 'Employed',
+      estimated_annual_income: '1-5 Mil',
+      nominee_name: 'Daw Mya',
     },
   })
   expect(api.customers).toHaveLength(1)
   expect(api.customers[0]?.customer_id).toBe(CUSTOMER_ID)
+  expect(api.customers[0]?.initial_deposit).toBeNull()
 })
 
 test('rejects an upload after confirmation and creates no customer', async ({ page }) => {
@@ -72,7 +91,7 @@ test('rejects an upload after confirmation and creates no customer', async ({ pa
 
   await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByText('Verify the eight fields')).toBeVisible()
+  await expect(dialog.getByText('Verify the 45 fields')).toBeVisible()
 
   await dialog.getByLabel(/^Note/).fill('Scan is unreadable')
   await dialog.getByRole('button', { name: 'Reject form' }).click()
@@ -98,14 +117,17 @@ test('highlights low-confidence reads in the verification form', async ({ page }
   await installMockApi(page, {
     user: CLERK,
     extraction: {
-      confidence: { phone_number: 0.58, initial_deposit: 0.6 },
-      warnings: ['digit_low_confidence:phone_number', 'digit_low_confidence:initial_deposit'],
+      confidence: { date_of_birth: 0.58, estimated_annual_income: 0.6 },
+      warnings: [
+        'digit_low_confidence:date_of_birth',
+        'checkbox_low_confidence:estimated_annual_income',
+      ],
       validation: {
         passed: true,
         missing_fields: [],
         issues: [
-          { field: 'phone_number', ...lowIssue },
-          { field: 'initial_deposit', ...lowIssue },
+          { field: 'date_of_birth', ...lowIssue },
+          { field: 'estimated_annual_income', ...lowIssue },
         ],
       },
     },
@@ -118,17 +140,20 @@ test('highlights low-confidence reads in the verification form', async ({ page }
   await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
 
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByText('Verify the eight fields')).toBeVisible()
+  await expect(dialog.getByText('Verify the 45 fields')).toBeVisible()
   await expect(dialog.locator('.verify-field.low-confidence')).toHaveCount(2)
 
-  const phoneField = dialog.locator('.verify-field.low-confidence', { hasText: 'Phone number' })
-  const phoneBadge = phoneField.locator('.confidence-badge.low')
-  await expect(phoneBadge).toHaveText('58%')
-  await expect(phoneBadge).toHaveAttribute('title', /Low recognition confidence/)
-  const depositField = dialog.locator('.verify-field.low-confidence', {
-    hasText: 'Initial deposit',
-  })
-  await expect(depositField.locator('.confidence-badge.low')).toHaveText('60%')
+  const birthField = dialog.locator(`#verify-${FORM_ID}-date_of_birth`).locator('..')
+  await expect(birthField).toHaveClass(/low-confidence/)
+  const birthBadge = birthField.locator('.confidence-badge.low')
+  await expect(birthBadge).toHaveText('58%')
+  await expect(birthBadge).toHaveAttribute('title', /Low recognition confidence/)
+
+  const incomeField = dialog
+    .locator(`#verify-${FORM_ID}-estimated_annual_income`)
+    .locator('..')
+  await expect(incomeField).toHaveClass(/low-confidence/)
+  await expect(incomeField.locator('.confidence-badge.low')).toHaveText('60%')
   await expect(dialog.locator('.extraction-issues')).toContainText('low confidence')
 })
 

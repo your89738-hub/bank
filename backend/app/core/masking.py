@@ -48,3 +48,12 @@ def mask_deposit(value: int | None) -> str | None:
     if value is None:
         return None
     return f"{value:,}"
+
+
+def mask_text(value: str | None) -> str | None:
+    """Reduce an arbitrary PII string to a short non-identifying hint (D48)."""
+    if not value:
+        return value
+    if len(value) <= 2:
+        return "*" * max(1, len(value))
+    return f"{value[:2]}***"

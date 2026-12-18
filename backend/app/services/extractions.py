@@ -1,9 +1,8 @@
-"""Stored extraction attempts (§6 `extracted_data`, Phase 7).
+"""Stored extraction attempts (§6 `extracted_data`, Phase 7, D48).
 
 Each run appends one document keyed by `(form_id, attempt)` so re-runs are history, not
-overwrites (D31). Sensitive fields (`full_name`, `nrc_number`, `date_of_birth`,
-`phone_number`, `address`) and the NRC digit groups are encrypted with the Phase 3 cipher
-before insert and decrypted on read (D32, D34, D45).
+overwrites (D31). The 32 PII string/date fields and the NRC digit groups are encrypted
+with the Phase 3 cipher before insert and decrypted on read (D32, D34, D45, D48).
 """
 
 from __future__ import annotations
@@ -18,16 +17,11 @@ from pymongo.errors import DuplicateKeyError
 from app.core.crypto import get_cipher, is_encrypted
 from app.models.customer import ExtractedFields, FieldConfidence
 from app.models.extraction import NrcDigits, ValidationReport
+from app.models.fields import ENCRYPTED_FIELDS
 from app.services.engine import EngineContractError
 
 EXTRACTED_DATA = "extracted_data"
-SENSITIVE_FIELDS = (
-    "full_name",
-    "nrc_number",
-    "date_of_birth",
-    "phone_number",
-    "address",
-)
+SENSITIVE_FIELDS = ENCRYPTED_FIELDS
 SENSITIVE_NRC_DIGIT_KEYS = ("township", "serial")
 
 
@@ -62,16 +56,17 @@ def encrypt_extraction(
         if field not in fields:
             continue  # keep partial helper inputs partial
         value = fields.get(field)
-        encrypted_fields[field] = (
-            cipher.encrypt_or_none(field, value) if isinstance(value, str) else None
-        )
+        if isinstance(value, str):
+            encrypted_fields[field] = cipher.encrypt_or_none(field, value)
+        else:
+            encrypted_fields[field] = value
     encrypted_nrc = dict(nrc_digits)
     for key in SENSITIVE_NRC_DIGIT_KEYS:
         value = nrc_digits.get(key)
         encrypted_nrc[key] = (
             cipher.encrypt_or_none(f"nrc_digits.{key}", value)
             if isinstance(value, str)
-            else None
+            else value
         )
     return encrypted_fields, encrypted_nrc
 

@@ -293,14 +293,29 @@ def test_extraction_accuracy_report_uses_human_corrections() -> None:
     assert summary["Extraction attempts"] == 2
     assert summary["Validation passed"] == "50.0%"
     assert summary["Approved verifications"] == 2
-    assert summary["Machine-field agreement"] == "62.5%"  # 5 unchanged of 8
-    assert fields["Phone number"]["corrected"] == 1
-    assert fields["Phone number"]["agreement"] == "50.0%"
+    assert summary["Machine-field agreement"] == "96.4%"  # 27 unchanged of 28 (14 x 2)
+    assert set(fields) == {
+        "Date of birth",
+        "Form date",
+        "Account type",
+        "Account type 2",
+        "Account type 3",
+        "Currency",
+        "Gender",
+        "Marital status",
+        "Nationality",
+        "Education",
+        "Occupation",
+        "Source of income",
+        "Estimated annual income",
+        "Minor date of birth",
+    }
     assert fields["Account type"]["corrected"] == 1
-    assert fields["Initial deposit"]["corrected"] == 1
+    assert fields["Account type"]["agreement"] == "50.0%"
     assert fields["Date of birth"]["corrected"] == 0
     assert fields["Date of birth"]["agreement"] == "100.0%"
     assert fields["Date of birth"]["avg_confidence"] == "0.800"
+    assert fields["Form date"]["avg_confidence"] == "n/a"
     assert any("not the D28" in note for note in report.notes)
 
 

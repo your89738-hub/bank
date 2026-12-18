@@ -9,15 +9,16 @@ Manifest line shape::
 
     {"image": "forms/001.png",
      "labels": {
-       "nrc_number": "12/ABC(N)123456",
        "date_of_birth": "1990-04-12",
-       "phone_number": "09123456789",
-       "initial_deposit": 50000,
+       "form_date": "2026-12-17",
+       "currency": "MMK",
        "account_type": "Savings"
      }}
 
-Paths are resolved relative to the manifest file. Labels may instead give
-`nrc_township` / `nrc_serial` directly.
+Paths are resolved relative to the manifest file. Fields are scored generically from the
+template kinds: `date_digits`, `digit_cells`, `integer_digits` (including the NRC groups
+present only on the provisional template) and every `checkbox_group`. A label may give
+`nrc_number` instead of `nrc_township` / `nrc_serial` on the provisional template.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from typing import Any
 
 from pipeline.digits import DigitClassifier
 from pipeline.extract import extract_form
-from pipeline.template import FormTemplate, load_template
+from pipeline.template import FieldDef, FormTemplate, load_template
 
 NRC_GROUPS_PATTERN = re.compile(
     r"^(\d{1,2})/[^\s/()]{1,12}\([^\s/()]{1,4}\)(\d{6})$"
@@ -43,10 +44,15 @@ DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y")
 Extractor = Callable[..., Any]
 
 
-def _normalise_truth(field: str, value: Any) -> Any:
+DATE_KINDS = frozenset({"date_digits"})
+DIGIT_KINDS = frozenset({"digit_cells", "date_digits", "integer_digits"})
+NRC_GROUP_FIELDS = {"nrc_township": "township", "nrc_serial": "serial"}
+
+
+def _normalise_truth(field: FieldDef, value: Any) -> Any:
     if value is None:
         return None
-    if field == "date_of_birth":
+    if field.kind in DATE_KINDS:
         if isinstance(value, str):
             text = value.strip()
             for fmt in DATE_FORMATS:
@@ -57,9 +63,9 @@ def _normalise_truth(field: str, value: Any) -> Any:
                     continue
             return text
         return str(value)
-    if field in {"phone_number", "nrc_township", "nrc_serial"}:
+    if field.kind == "digit_cells":
         return "".join(ch for ch in str(value) if ch.isdigit())
-    if field == "initial_deposit":
+    if field.kind == "integer_digits":
         if isinstance(value, bool):
             return value
         if isinstance(value, int):
@@ -68,24 +74,26 @@ def _normalise_truth(field: str, value: Any) -> Any:
             return int(value)
         text = "".join(ch for ch in str(value) if ch.isdigit())
         return int(text) if text else None
-    if field == "account_type":
+    if field.kind == "checkbox_group":
         return str(value).strip()
     return value
 
 
-def _truth_groups(labels: dict[str, Any]) -> dict[str, Any]:
+def _truth_groups(labels: dict[str, Any], template: FormTemplate) -> dict[str, Any]:
     groups: dict[str, Any] = {}
-    if "nrc_township" in labels:
-        groups["nrc_township"] = _normalise_truth("nrc_township", labels["nrc_township"])
-    if "nrc_serial" in labels:
-        groups["nrc_serial"] = _normalise_truth("nrc_serial", labels["nrc_serial"])
+    for name in NRC_GROUP_FIELDS:
+        field = template.fields.get(name)
+        if field is not None and name in labels:
+            groups[name] = _normalise_truth(field, labels[name])
     if ("nrc_township" not in groups or "nrc_serial" not in groups) and labels.get(
         "nrc_number"
     ):
         match = NRC_GROUPS_PATTERN.match(str(labels["nrc_number"]).strip())
         if match:
-            groups.setdefault("nrc_township", match.group(1))
-            groups.setdefault("nrc_serial", match.group(2))
+            if "nrc_township" in template.fields:
+                groups.setdefault("nrc_township", match.group(1))
+            if "nrc_serial" in template.fields:
+                groups.setdefault("nrc_serial", match.group(2))
     return groups
 
 
@@ -107,16 +115,23 @@ def evaluate_records(
     if classifier is None:
         classifier = DigitClassifier()
 
-    digit_fields = (
-        "date_of_birth",
-        "phone_number",
-        "initial_deposit",
-        "nrc_township",
-        "nrc_serial",
-    )
+    digit_fields = [
+        name
+        for name, field in resolved_template.fields.items()
+        if field.kind in DIGIT_KINDS
+    ]
+    checkbox_fields = [
+        name
+        for name, field in resolved_template.fields.items()
+        if field.kind == "checkbox_group"
+    ]
     digit_counts = {name: {"labelled": 0, "correct": 0} for name in digit_fields}
-    account_counts = {"labelled": 0, "correct": 0}
-    confusion: dict[str, dict[str, int]] = {}
+    checkbox_counts = {
+        name: {"labelled": 0, "correct": 0} for name in checkbox_fields
+    }
+    confusions: dict[str, dict[str, dict[str, int]]] = {
+        name: {} for name in checkbox_fields
+    }
     detection = {
         "total": 0,
         "detected": 0,
@@ -144,31 +159,34 @@ def evaluate_records(
         detection["confidences"].append(float(page.get("confidence", 0.0)))
         timings.append(float(payload["timings_ms"]["total"]))
 
-        truth_groups = _truth_groups(labels)
+        truth_groups = _truth_groups(labels, resolved_template)
         for name in digit_fields:
-            if name in {"nrc_township", "nrc_serial"}:
+            field = resolved_template.fields[name]
+            if name in NRC_GROUP_FIELDS:
                 if name not in truth_groups:
                     continue
                 expected = truth_groups[name]
-                predicted = payload.get("nrc_digits", {}).get(name.split("_", 1)[1])
+                predicted = payload.get("nrc_digits", {}).get(NRC_GROUP_FIELDS[name])
             else:
                 if name not in labels:
                     continue
-                expected = _normalise_truth(name, labels.get(name))
+                expected = _normalise_truth(field, labels.get(name))
                 predicted = payload["fields"].get(name)
             digit_counts[name]["labelled"] += 1
             if predicted == expected:
                 digit_counts[name]["correct"] += 1
 
-        if "account_type" in labels:
-            expected = _normalise_truth("account_type", labels["account_type"])
-            predicted = payload["fields"].get("account_type")
+        for name in checkbox_fields:
+            if name not in labels:
+                continue
+            expected = _normalise_truth(resolved_template.fields[name], labels[name])
+            predicted = payload["fields"].get(name)
             expected_key = "__none__" if expected is None else str(expected)
             predicted_key = "__none__" if predicted is None else str(predicted)
-            account_counts["labelled"] += 1
+            checkbox_counts[name]["labelled"] += 1
             if predicted_key == expected_key:
-                account_counts["correct"] += 1
-            row = confusion.setdefault(expected_key, {})
+                checkbox_counts[name]["correct"] += 1
+            row = confusions[name].setdefault(expected_key, {})
             row[predicted_key] = row.get(predicted_key, 0) + 1
 
     confidences = detection.pop("confidences")
@@ -185,6 +203,24 @@ def evaluate_records(
         }
         for name, counts in digit_counts.items()
     }
+    checkbox_report = {
+        name: {
+            "labelled": checkbox_counts[name]["labelled"],
+            "correct": checkbox_counts[name]["correct"],
+            "accuracy": _rate(
+                checkbox_counts[name]["correct"], checkbox_counts[name]["labelled"]
+            ),
+            "confusion": confusions[name],
+        }
+        for name in checkbox_fields
+    }
+    manual_fields = [
+        name
+        for name, field in resolved_template.fields.items()
+        if field.kind == "manual"
+    ]
+    if "branch" not in manual_fields:
+        manual_fields.append("branch")
     return {
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "template_version": resolved_template.version,
@@ -193,15 +229,8 @@ def evaluate_records(
         "extraction_errors": errors,
         "field_box_detection": detection,
         "digits": digits_report,
-        "checkbox_vocabulary": {
-            "account_type": {
-                "labelled": account_counts["labelled"],
-                "correct": account_counts["correct"],
-                "accuracy": _rate(account_counts["correct"], account_counts["labelled"]),
-                "confusion": confusion,
-            }
-        },
-        "manual_fields_not_scored": ["full_name", "address", "branch"],
+        "checkbox_vocabulary": checkbox_report,
+        "manual_fields_not_scored": manual_fields,
         "performance": {
             "mean_total_ms": round(sum(timings) / len(timings), 2) if timings else None,
             "forms_timed": len(timings),

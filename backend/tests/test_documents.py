@@ -54,7 +54,7 @@ def customer_payload() -> dict[str, object]:
     }
 
 
-def test_customer_carries_eight_fields_plus_metadata() -> None:
+def test_customer_carries_core_fields_plus_metadata() -> None:
     customer = Customer(**customer_payload())
 
     assert customer.status.value == "approved"

@@ -1,10 +1,10 @@
-"""Phase 7 field assembly and Python validation (§5 steps 5–7, D10, D13, D18).
+"""Phase 7 field assembly and Python validation (§5 steps 5–7, D10, D13, D18, D48).
 
 The local engine returns what it read; this module enforces the contract around that
 result, assembles the uploader's branch (D13), validates formats and cross-field rules
 (D10, §6.2) and turns engine warnings into explicit issues. It never invents a value for
-a human-entered field (`full_name`, `address`, NRC letters) — those stay missing until
-the step-8 verification screen.
+a human-entered field (`full_name`, `address`, NRC letters, and `phone_number` on the
+real template) — those stay missing until the step-8 verification screen.
 """
 
 from __future__ import annotations
@@ -27,6 +27,14 @@ from app.models.customer import (
 )
 from app.models.enums import Branch, IssueSeverity
 from app.models.extraction import FIELD_KEYS, NrcDigits, ValidationIssue, ValidationReport
+from app.models.fields import (
+    DATE_FIELDS,
+    ENUM_FIELD_VALUES,
+    FIELD_LABELS,
+    PASSING_REQUIRED_FIELDS,
+    PROVISIONAL_TEMPLATE_VERSION,
+    is_machine_capable,
+)
 from app.services.engine import EngineContractError
 
 _REQUIRED_TOP = {
@@ -40,8 +48,7 @@ _REQUIRED_TOP = {
     "field_boxes",
     "timings_ms",
 }
-_MANUAL_KEYS = ("full_name", "nrc_number", "address", "branch")
-_MACHINE_VALUE_KEYS = ("date_of_birth", "phone_number", "account_type", "initial_deposit")
+_MANUAL_VALUE_KEYS = ("full_name", "nrc_number", "address", "branch")
 _LOW_CONFIDENCE_THRESHOLD = 0.75
 _LOW_CONFIDENCE_MESSAGE = (
     "The value was read with low confidence; verify it against the scan."
@@ -68,7 +75,7 @@ class ParsedExtraction:
 
 @dataclass(frozen=True)
 class ValidatedExtraction:
-    """The assembled eight-field draft plus its validation report."""
+    """The assembled draft plus its validation report."""
 
     fields: ExtractedFields
     validation: ValidationReport
@@ -102,23 +109,51 @@ def parse_engine_result(raw: Mapping[str, Any]) -> ParsedExtraction:
 
     raw_fields = _require_mapping(raw["fields"], "fields")
     if set(raw_fields) != set(FIELD_KEYS):
-        raise EngineContractError("engine fields must contain exactly the eight §6.1 keys")
-    for key in _MANUAL_KEYS:
-        if raw_fields.get(key) is not None:
-            # D18/D13: free text, NRC letters and branch are never machine-read.
-            raise EngineContractError(f"engine must not return a value for '{key}'")
-    for key in ("date_of_birth", "phone_number"):
+        raise EngineContractError(
+            "engine fields must contain exactly the 45 M CB form keys"
+        )
+    for key in FIELD_KEYS:
         value = raw_fields.get(key)
-        if value is not None and not isinstance(value, str):
-            raise EngineContractError(f"engine field '{key}' must be text or null")
-    account_type = raw_fields.get("account_type")
-    if account_type is not None and account_type not in {"Savings", "Current"}:
-        raise EngineContractError("engine account_type is outside the fixed vocabulary")
-    deposit = raw_fields.get("initial_deposit")
-    if deposit is not None and (
-        isinstance(deposit, bool) or not isinstance(deposit, int) or deposit < 0
-    ):
-        raise EngineContractError("engine initial_deposit must be a non-negative integer")
+        machine_capable = is_machine_capable(key, template_version)
+        if not machine_capable:
+            if value is not None:
+                if key in _MANUAL_VALUE_KEYS:
+                    # D18/D13: free text, NRC letters and branch are never machine-read.
+                    raise EngineContractError(
+                        f"engine must not return a value for '{key}'"
+                    )
+                if template_version != PROVISIONAL_TEMPLATE_VERSION and key in {
+                    "phone_number",
+                    "initial_deposit",
+                }:
+                    raise EngineContractError(
+                        f"template '{template_version}' cannot machine-read '{key}'"
+                    )
+                raise EngineContractError(
+                    f"engine must not return a value for human-owned field '{key}'"
+                )
+            continue
+        if key in DATE_FIELDS:
+            if value is not None and not isinstance(value, str):
+                raise EngineContractError(f"engine field '{key}' must be text or null")
+        elif key in ENUM_FIELD_VALUES:
+            if value is not None and (
+                not isinstance(value, str) or value not in ENUM_FIELD_VALUES[key]
+            ):
+                raise EngineContractError(
+                    f"engine {key} is outside the fixed vocabulary"
+                )
+        elif key == "phone_number":
+            if value is not None and not isinstance(value, str):
+                raise EngineContractError(
+                    f"engine field '{key}' must be text or null"
+                )
+        elif key == "initial_deposit" and value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or value < 0
+        ):
+            raise EngineContractError(
+                "engine initial_deposit must be a non-negative integer"
+            )
     try:
         fields = ExtractedFields.model_validate(dict(raw_fields))
     except ValidationError as exc:
@@ -127,13 +162,20 @@ def parse_engine_result(raw: Mapping[str, Any]) -> ParsedExtraction:
     raw_confidence = _require_mapping(raw["confidence"], "confidence")
     if set(raw_confidence) != set(FIELD_KEYS):
         raise EngineContractError(
-            "engine confidence must contain exactly the eight §6.1 keys"
+            "engine confidence must contain exactly the 45 M CB form keys"
         )
-    for key in ("full_name", "address", "branch"):
-        if raw_confidence.get(key) is not None:
-            raise EngineContractError(f"engine must not score human-owned field '{key}'")
-    for key in _MACHINE_VALUE_KEYS:
-        if fields.model_dump()[key] is not None and raw_confidence.get(key) is None:
+    for key in FIELD_KEYS:
+        value = raw_confidence.get(key)
+        allowed = key == "nrc_number" or is_machine_capable(key, template_version)
+        if value is not None and not allowed:
+            raise EngineContractError(
+                f"engine must not score human-owned field '{key}'"
+            )
+        if (
+            is_machine_capable(key, template_version)
+            and raw_fields.get(key) is not None
+            and value is None
+        ):
             raise EngineContractError(f"engine field '{key}' has a value without confidence")
     try:
         confidence = FieldConfidence.model_validate(dict(raw_confidence))
@@ -181,11 +223,13 @@ def parse_engine_result(raw: Mapping[str, Any]) -> ParsedExtraction:
 
 
 def _nrc_group_field(name: str) -> str:
-    if name in {"nrc_township", "nrc_serial"}:
+    if name in {"nrc_township", "nrc_serial", "nrc_number"}:
         return "nrc_number"
-    if name in FIELD_KEYS:
-        return name
     return name
+
+
+def _field_label(name: str) -> str:
+    return FIELD_LABELS.get(name, name.replace("_", " ").capitalize())
 
 
 def _warning_to_issue(warning: str) -> tuple[ValidationIssue, str | None]:
@@ -226,36 +270,28 @@ def _warning_to_issue(warning: str) -> tuple[ValidationIssue, str | None]:
             ),
             None,
         )
-    if warning == "date_of_birth_invalid":
-        return (
-            ValidationIssue(
-                field="date_of_birth",
-                code="date_of_birth_invalid",
-                message="Date-of-birth digits do not form a real date.",
-                severity=IssueSeverity.ERROR,
-            ),
-            "date_of_birth",
-        )
-    if warning == "date_of_birth_incomplete":
-        return (
-            ValidationIssue(
-                field="date_of_birth",
-                code="date_of_birth_incomplete",
-                message="Date of birth is missing one or more digits.",
-                severity=IssueSeverity.ERROR,
-            ),
-            "date_of_birth",
-        )
-    if warning == "account_type_ambiguous":
-        return (
-            ValidationIssue(
-                field="account_type",
-                code="account_type_ambiguous",
-                message="The account-type checkbox group is ambiguous; the user must choose.",
-                severity=IssueSeverity.ERROR,
-            ),
-            "account_type",
-        )
+
+    for suffix, kind, message_template in (
+        ("_invalid", "invalid", "{label} was marked but is not a valid date."),
+        ("_incomplete", "incomplete", "{label} is missing one or more digits."),
+        (
+            "_ambiguous",
+            "ambiguous",
+            "The {label} checkbox group is ambiguous; the user must choose.",
+        ),
+    ):
+        if warning.endswith(suffix):
+            source = warning[: -len(suffix)]
+            if source in FIELD_KEYS:
+                return (
+                    ValidationIssue(
+                        field=source,
+                        code=f"{source}{suffix}",
+                        message=message_template.format(label=_field_label(source)),
+                        severity=IssueSeverity.ERROR,
+                    ),
+                    source,
+                )
 
     for prefix, code, message in (
         ("digit_gap:", "digit_gap", "One or more digit cells were skipped."),
@@ -310,12 +346,13 @@ def validate_extraction(
     uploader_branch: Branch,
     today: date | None = None,
 ) -> ValidatedExtraction:
-    """Assemble the eight fields and apply §5 step 6 checks.
+    """Assemble the fields and apply §5 step 6 checks.
 
     Branch always comes from the uploader's profile (D13). Errors mark present values
     that fail a rule or machine fields that were not usable; warnings mark expected
-    human entry and engine caveats. `passed` is true only when all eight values are
-    present and no error-level issue remains.
+    human entry and engine caveats. `passed` is true only when the six required fields
+    are present and no error-level issue remains; `initial_deposit` and the extended
+    M CB fields are optional (D48).
     """
     issues: list[ValidationIssue] = []
     seen: set[tuple[str | None, str, IssueSeverity]] = set()
@@ -336,6 +373,7 @@ def validate_extraction(
 
     payload = parsed.fields.model_dump()
     confidence = parsed.confidence.model_dump()
+    provisional = parsed.template_version == PROVISIONAL_TEMPLATE_VERSION
 
     # --- low-confidence fail-safe (D46) --------------------------------------------
     def add_low_confidence(field_name: str) -> None:
@@ -348,7 +386,9 @@ def validate_extraction(
             )
         )
 
-    for key in _MACHINE_VALUE_KEYS:
+    for key in FIELD_KEYS:
+        if not is_machine_capable(key, parsed.template_version):
+            continue
         score = confidence.get(key)
         if (
             payload.get(key) is not None
@@ -444,7 +484,57 @@ def validate_extraction(
                 )
             )
 
-    # --- machine-read fields -------------------------------------------------------
+    # --- phone number (manual on the real template, digits on v1-provisional) -----
+    phone = payload.get("phone_number")
+    if provisional:
+        if phone is None:
+            missing.add("phone_number")
+            if "phone_number" not in engine_issue_fields:
+                add_issue(
+                    ValidationIssue(
+                        field="phone_number",
+                        code="not_recognized",
+                        message="Phone number was not read from the form.",
+                        severity=IssueSeverity.WARNING,
+                    )
+                )
+        else:
+            try:
+                check_phone(str(phone))
+            except ValueError as exc:
+                add_issue(
+                    ValidationIssue(
+                        field="phone_number",
+                        code="invalid_phone_number",
+                        message=str(exc),
+                        severity=IssueSeverity.ERROR,
+                    )
+                )
+    else:
+        if phone is None:
+            missing.add("phone_number")
+            add_issue(
+                ValidationIssue(
+                    field="phone_number",
+                    code="human_entry_required",
+                    message="Phone number is entered by the user at verification.",
+                    severity=IssueSeverity.WARNING,
+                )
+            )
+        else:
+            try:
+                check_phone(str(phone))
+            except ValueError as exc:
+                add_issue(
+                    ValidationIssue(
+                        field="phone_number",
+                        code="invalid_phone_number",
+                        message=str(exc),
+                        severity=IssueSeverity.ERROR,
+                    )
+                )
+
+    # --- machine-read required fields ---------------------------------------------
     dob = payload.get("date_of_birth")
     if dob is None:
         missing.add("date_of_birth")
@@ -470,31 +560,6 @@ def validate_extraction(
                 )
             )
 
-    phone = payload.get("phone_number")
-    if phone is None:
-        missing.add("phone_number")
-        if "phone_number" not in engine_issue_fields:
-            add_issue(
-                ValidationIssue(
-                    field="phone_number",
-                    code="not_recognized",
-                    message="Phone number was not read from the form.",
-                    severity=IssueSeverity.WARNING,
-                )
-            )
-    else:
-        try:
-            check_phone(str(phone))
-        except ValueError as exc:
-            add_issue(
-                ValidationIssue(
-                    field="phone_number",
-                    code="invalid_phone_number",
-                    message=str(exc),
-                    severity=IssueSeverity.ERROR,
-                )
-            )
-
     if payload.get("account_type") is None:
         missing.add("account_type")
         if "account_type" not in engine_issue_fields:
@@ -508,35 +573,25 @@ def validate_extraction(
             )
 
     deposit = payload.get("initial_deposit")
-    if deposit is None:
-        missing.add("initial_deposit")
-        if "initial_deposit" not in engine_issue_fields:
+    if deposit is not None:
+        if deposit < 0:
             add_issue(
                 ValidationIssue(
                     field="initial_deposit",
-                    code="not_recognized",
-                    message="Initial deposit was not read from the form.",
-                    severity=IssueSeverity.WARNING,
+                    code="invalid_initial_deposit",
+                    message="Initial deposit cannot be negative.",
+                    severity=IssueSeverity.ERROR,
                 )
             )
-    elif deposit < 0:
-        add_issue(
-            ValidationIssue(
-                field="initial_deposit",
-                code="invalid_initial_deposit",
-                message="Initial deposit cannot be negative.",
-                severity=IssueSeverity.ERROR,
+        elif deposit > MAX_DEPOSIT_MMK:
+            add_issue(
+                ValidationIssue(
+                    field="initial_deposit",
+                    code="initial_deposit_out_of_range",
+                    message=f"Initial deposit cannot exceed {MAX_DEPOSIT_MMK:,} kyat.",
+                    severity=IssueSeverity.ERROR,
+                )
             )
-        )
-    elif deposit > MAX_DEPOSIT_MMK:
-        add_issue(
-            ValidationIssue(
-                field="initial_deposit",
-                code="initial_deposit_out_of_range",
-                message=f"Initial deposit cannot exceed {MAX_DEPOSIT_MMK:,} kyat.",
-                severity=IssueSeverity.ERROR,
-            )
-        )
 
     # --- NRC digit groups and cross-field consistency ------------------------------
     township = parsed.nrc_digits.township
@@ -563,14 +618,15 @@ def validate_extraction(
         )
     if nrc_number is None:
         if township is None and serial is None:
-            add_issue(
-                ValidationIssue(
-                    field="nrc_number",
-                    code="nrc_digits_missing",
-                    message="No NRC digit groups were read from the form.",
-                    severity=IssueSeverity.WARNING,
+            if provisional:
+                add_issue(
+                    ValidationIssue(
+                        field="nrc_number",
+                        code="nrc_digits_missing",
+                        message="No NRC digit groups were read from the form.",
+                        severity=IssueSeverity.WARNING,
+                    )
                 )
-            )
         elif township is None or serial is None:
             add_issue(
                 ValidationIssue(
@@ -609,8 +665,9 @@ def validate_extraction(
         raise EngineContractError("assembled extraction fields are invalid") from exc
 
     missing_fields = [name for name in FIELD_KEYS if name in missing]
-    passed = not missing_fields and not any(
-        issue.severity is IssueSeverity.ERROR for issue in issues
+    passed = (
+        not any(name in missing for name in PASSING_REQUIRED_FIELDS)
+        and not any(issue.severity is IssueSeverity.ERROR for issue in issues)
     )
     return ValidatedExtraction(
         fields=assembled,

@@ -11,7 +11,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from bank_portal import (
-    REQUIRED_FIELDS,
+    OPTIONAL_FIELDS,
+    SUPPORTED_FIELDS,
     Credentials,
     PlaywrightBankPortal,
     PortalConfigError,
@@ -73,17 +74,27 @@ def customer():
 def test_example_selector_profile_is_valid() -> None:
     profile = SelectorProfile.from_file(EXAMPLE)
 
-    assert set(profile.fields) == set(REQUIRED_FIELDS)
+    assert set(profile.fields) == set(SUPPORTED_FIELDS)
     assert profile.fields["account_type"].action == "select"
     assert profile.fields["date_of_birth"].date_format == "dmy"
     assert profile.headless is True
+
+
+def test_optional_deposit_selector_can_be_omitted() -> None:
+    import json
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["fields"].pop("initial_deposit")
+    profile = SelectorProfile.from_dict(payload)
+
+    assert set(profile.fields) == set(SUPPORTED_FIELDS) - set(OPTIONAL_FIELDS)
 
 
 def test_profile_rejects_missing_fields_and_bad_urls() -> None:
     import json
 
     payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
-    payload["fields"].pop("initial_deposit")
+    payload["fields"].pop("account_type")
     with pytest.raises(PortalConfigError, match="missing fields"):
         SelectorProfile.from_dict(payload)
 
@@ -159,7 +170,51 @@ def test_field_values_maps_enum_values_to_strings() -> None:
     assert values["branch"] == "Meiktila"
     assert values["account_type"] == "Savings"
     assert values["initial_deposit"] == "50000"
-    assert set(values) == set(REQUIRED_FIELDS)
+    assert set(values) == set(SUPPORTED_FIELDS)
+
+    without_deposit = customer()
+    without_deposit.initial_deposit = None
+    assert "initial_deposit" not in field_values(without_deposit)
+
+
+def test_submit_skips_an_absent_optional_deposit() -> None:
+    profile = SelectorProfile.from_file(EXAMPLE)
+    credentials = Credentials(username="worker@example.com", password="portal-password-1")
+    page = FakePage()
+    portal = PlaywrightBankPortal(
+        PortalSettings(profile, credentials), page_factory=lambda: page
+    )
+    account = customer()
+    account.initial_deposit = None
+
+    portal.submit(account)
+
+    assert not any(
+        call[0] == "fill" and call[1] == "#initialDeposit" for call in page.calls
+    )
+    assert ("fill", "#phoneNumber", "09771234567") in page.calls
+    assert ("click", "#saveAccount") in page.calls
+
+
+def test_submit_works_when_the_profile_omits_the_optional_deposit() -> None:
+    import json
+
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    payload["fields"].pop("initial_deposit")
+    profile = SelectorProfile.from_dict(payload)
+    credentials = Credentials(username="worker@example.com", password="portal-password-1")
+    page = FakePage()
+    portal = PlaywrightBankPortal(
+        PortalSettings(profile, credentials), page_factory=lambda: page
+    )
+
+    portal.submit(customer())
+
+    assert not any(
+        call[0] == "fill" and call[1] == "#initialDeposit" for call in page.calls
+    )
+    assert ("fill", "#fullName", "Aung Aung") in page.calls
+    assert ("click", "#saveAccount") in page.calls
 
 
 def test_submit_logs_in_and_fills_every_field_without_leaking_secrets() -> None:

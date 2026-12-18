@@ -12,10 +12,10 @@ from pipeline.preprocess import (
     decode_image,
     preprocess_image,
 )
-from pipeline.template import load_template
+from pipeline.template import PROVISIONAL_TEMPLATE_PATH, load_template
 from tools.synthetic_form import render_blank, render_scan
 
-TEMPLATE = load_template()
+TEMPLATE = load_template(PROVISIONAL_TEMPLATE_PATH)
 
 
 def _encode(image: Image.Image, fmt: str = "PNG") -> bytes:
@@ -172,3 +172,17 @@ def test_preprocess_warns_when_reference_image_is_unavailable() -> None:
     assert page.detection.method == "quad"
     assert page.detection.orientation_shift is None
     assert page.warnings == ["page_orientation_unverified"]
+
+
+def test_preprocess_v2_blank_reference_is_detected_and_oriented() -> None:
+    template = load_template()
+    page = preprocess_image(template.reference_image.read_bytes(), template)
+    detection = page.detection.as_dict()
+
+    assert page.canonical.shape == (template.height, template.width)
+    assert detection["method"] == "quad"
+    assert detection["confidence"] > 0.9
+    assert detection["orientation_shift"] == 0
+    assert detection["orientation_correlation"] > 0.99
+    assert detection["orientation_margin"] > 0.9
+    assert page.warnings == []

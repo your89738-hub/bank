@@ -1,0 +1,898 @@
+{
+  "template_id": "openflow-account-opening",
+  "version": "v2-mcb-2026",
+  "canonical_size": {
+    "width": 1000,
+    "height": 1414
+  },
+  "page_frame": {
+    "x": 50,
+    "y": 188,
+    "width": 903,
+    "height": 1206
+  },
+  "reference_image": "template_mcb_v2_reference.png",
+  "fields": {
+    "full_name": {
+      "kind": "manual",
+      "label": "Full Name",
+      "box": {
+        "x": 183,
+        "y": 514,
+        "width": 750,
+        "height": 28
+      }
+    },
+    "nrc_number": {
+      "kind": "manual",
+      "label": "NRC Number",
+      "box": {
+        "x": 183,
+        "y": 545,
+        "width": 350,
+        "height": 28
+      }
+    },
+    "date_of_birth": {
+      "kind": "date_digits",
+      "label": "Date of Birth (DD/MM/YYYY)",
+      "cells": [
+        {
+          "x": 650,
+          "y": 553,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 673,
+          "y": 553,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 706,
+          "y": 553,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 729,
+          "y": 553,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 760,
+          "y": 553,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 783,
+          "y": 553,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 806,
+          "y": 553,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 830,
+          "y": 553,
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "format": "DDMMYYYY"
+    },
+    "phone_number": {
+      "kind": "manual",
+      "label": "Mobile Number",
+      "box": {
+        "x": 560,
+        "y": 636,
+        "width": 370,
+        "height": 26
+      }
+    },
+    "address": {
+      "kind": "manual",
+      "label": "Current Address",
+      "box": {
+        "x": 183,
+        "y": 728,
+        "width": 750,
+        "height": 60
+      }
+    },
+    "account_type": {
+      "kind": "checkbox_group",
+      "label": "Type of Account (row 1)",
+      "options": [
+        {
+          "value": "Savings",
+          "box": {
+            "x": 62,
+            "y": 256,
+            "width": 8,
+            "height": 9
+          }
+        },
+        {
+          "value": "Current",
+          "box": {
+            "x": 117,
+            "y": 256,
+            "width": 9,
+            "height": 9
+          }
+        },
+        {
+          "value": "Call",
+          "box": {
+            "x": 173,
+            "y": 256,
+            "width": 9,
+            "height": 9
+          }
+        }
+      ]
+    },
+    "form_date": {
+      "kind": "date_digits",
+      "label": "Form Date (DD/MM/YYYY)",
+      "cells": [
+        {
+          "x": 755,
+          "y": 178,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 778,
+          "y": 178,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 810,
+          "y": 178,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 833,
+          "y": 178,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 864,
+          "y": 178,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 887,
+          "y": 178,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 911,
+          "y": 178,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 935,
+          "y": 178,
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "format": "DDMMYYYY"
+    },
+    "currency": {
+      "kind": "checkbox_group",
+      "label": "Currency",
+      "options": [
+        {
+          "value": "MMK",
+          "box": {
+            "x": 217,
+            "y": 258,
+            "width": 9,
+            "height": 9
+          }
+        },
+        {
+          "value": "FCY",
+          "box": {
+            "x": 266,
+            "y": 257,
+            "width": 10,
+            "height": 10
+          }
+        }
+      ]
+    },
+    "product_name": {
+      "kind": "manual",
+      "label": "Product Name",
+      "box": {
+        "x": 330,
+        "y": 250,
+        "width": 200,
+        "height": 22
+      }
+    },
+    "account_type_2": {
+      "kind": "checkbox_group",
+      "label": "Type of Account (row 2)",
+      "options": [
+        {
+          "value": "Savings",
+          "box": {
+            "x": 62,
+            "y": 286,
+            "width": 8,
+            "height": 9
+          }
+        },
+        {
+          "value": "Current",
+          "box": {
+            "x": 117,
+            "y": 286,
+            "width": 9,
+            "height": 9
+          }
+        },
+        {
+          "value": "Call",
+          "box": {
+            "x": 173,
+            "y": 286,
+            "width": 9,
+            "height": 9
+          }
+        }
+      ]
+    },
+    "account_type_3": {
+      "kind": "checkbox_group",
+      "label": "Type of Account (row 3)",
+      "options": [
+        {
+          "value": "Savings",
+          "box": {
+            "x": 61,
+            "y": 316,
+            "width": 9,
+            "height": 8
+          }
+        },
+        {
+          "value": "Current",
+          "box": {
+            "x": 117,
+            "y": 316,
+            "width": 9,
+            "height": 9
+          }
+        },
+        {
+          "value": "Call",
+          "box": {
+            "x": 173,
+            "y": 316,
+            "width": 9,
+            "height": 9
+          }
+        }
+      ]
+    },
+    "father_name": {
+      "kind": "manual",
+      "label": "Father's Name",
+      "box": {
+        "x": 183,
+        "y": 578,
+        "width": 450,
+        "height": 24
+      }
+    },
+    "gender": {
+      "kind": "checkbox_group",
+      "label": "Gender",
+      "options": [
+        {
+          "value": "Male",
+          "box": {
+            "x": 712,
+            "y": 587,
+            "width": 10,
+            "height": 10
+          }
+        },
+        {
+          "value": "Female",
+          "box": {
+            "x": 799,
+            "y": 587,
+            "width": 10,
+            "height": 10
+          }
+        }
+      ]
+    },
+    "marital_status": {
+      "kind": "checkbox_group",
+      "label": "Marital Status",
+      "options": [
+        {
+          "value": "Single",
+          "box": {
+            "x": 184,
+            "y": 615,
+            "width": 11,
+            "height": 10
+          }
+        },
+        {
+          "value": "Married",
+          "box": {
+            "x": 245,
+            "y": 615,
+            "width": 10,
+            "height": 10
+          }
+        },
+        {
+          "value": "Other",
+          "box": {
+            "x": 317,
+            "y": 615,
+            "width": 10,
+            "height": 10
+          }
+        }
+      ]
+    },
+    "nationality": {
+      "kind": "checkbox_group",
+      "label": "Nationality",
+      "options": [
+        {
+          "value": "Myanmar",
+          "box": {
+            "x": 712,
+            "y": 616,
+            "width": 10,
+            "height": 11
+          }
+        },
+        {
+          "value": "Other",
+          "box": {
+            "x": 799,
+            "y": 617,
+            "width": 10,
+            "height": 10
+          }
+        }
+      ]
+    },
+    "email": {
+      "kind": "manual",
+      "label": "E-mail Address",
+      "box": {
+        "x": 183,
+        "y": 638,
+        "width": 450,
+        "height": 24
+      }
+    },
+    "passport_number": {
+      "kind": "manual",
+      "label": "Passport Number",
+      "box": {
+        "x": 183,
+        "y": 670,
+        "width": 300,
+        "height": 24
+      }
+    },
+    "passport_expiry_place": {
+      "kind": "manual",
+      "label": "Passport Expiry Date/Place",
+      "box": {
+        "x": 520,
+        "y": 670,
+        "width": 180,
+        "height": 24
+      }
+    },
+    "visa_expiry_date": {
+      "kind": "manual",
+      "label": "Visa Expiry Date",
+      "box": {
+        "x": 740,
+        "y": 670,
+        "width": 190,
+        "height": 24
+      }
+    },
+    "education": {
+      "kind": "checkbox_group",
+      "label": "Education",
+      "options": [
+        {
+          "value": "Undergraduate",
+          "box": {
+            "x": 239,
+            "y": 705,
+            "width": 11,
+            "height": 10
+          }
+        },
+        {
+          "value": "Graduate",
+          "box": {
+            "x": 386,
+            "y": 705,
+            "width": 11,
+            "height": 10
+          }
+        },
+        {
+          "value": "Post Graduate",
+          "box": {
+            "x": 492,
+            "y": 705,
+            "width": 10,
+            "height": 10
+          }
+        },
+        {
+          "value": "Other",
+          "box": {
+            "x": 617,
+            "y": 706,
+            "width": 10,
+            "height": 10
+          }
+        }
+      ]
+    },
+    "permanent_address": {
+      "kind": "manual",
+      "label": "Permanent Address",
+      "box": {
+        "x": 183,
+        "y": 800,
+        "width": 750,
+        "height": 60
+      }
+    },
+    "occupation": {
+      "kind": "checkbox_group",
+      "label": "Occupation",
+      "options": [
+        {
+          "value": "Employed",
+          "box": {
+            "x": 239,
+            "y": 852,
+            "width": 7,
+            "height": 8
+          }
+        },
+        {
+          "value": "Self-employed",
+          "box": {
+            "x": 396,
+            "y": 853,
+            "width": 7,
+            "height": 7
+          }
+        },
+        {
+          "value": "Student",
+          "box": {
+            "x": 566,
+            "y": 853,
+            "width": 7,
+            "height": 8
+          }
+        },
+        {
+          "value": "Business Person",
+          "box": {
+            "x": 682,
+            "y": 854,
+            "width": 8,
+            "height": 7
+          }
+        },
+        {
+          "value": "Retired",
+          "box": {
+            "x": 841,
+            "y": 854,
+            "width": 7,
+            "height": 8
+          }
+        },
+        {
+          "value": "Government Service",
+          "box": {
+            "x": 239,
+            "y": 869,
+            "width": 7,
+            "height": 7
+          }
+        },
+        {
+          "value": "Dependent/Housewife",
+          "box": {
+            "x": 396,
+            "y": 869,
+            "width": 7,
+            "height": 8
+          }
+        },
+        {
+          "value": "Other",
+          "box": {
+            "x": 566,
+            "y": 870,
+            "width": 7,
+            "height": 7
+          }
+        }
+      ]
+    },
+    "sector": {
+      "kind": "manual",
+      "label": "Sector",
+      "box": {
+        "x": 183,
+        "y": 890,
+        "width": 750,
+        "height": 60
+      }
+    },
+    "company_name": {
+      "kind": "manual",
+      "label": "Company/Organization Name",
+      "box": {
+        "x": 183,
+        "y": 965,
+        "width": 350,
+        "height": 24
+      }
+    },
+    "designation": {
+      "kind": "manual",
+      "label": "Designation",
+      "box": {
+        "x": 560,
+        "y": 965,
+        "width": 370,
+        "height": 24
+      }
+    },
+    "source_of_income": {
+      "kind": "checkbox_group",
+      "label": "Source of Income",
+      "options": [
+        {
+          "value": "Salary",
+          "box": {
+            "x": 238,
+            "y": 1013,
+            "width": 11,
+            "height": 10
+          }
+        },
+        {
+          "value": "Commission",
+          "box": {
+            "x": 318,
+            "y": 1013,
+            "width": 10,
+            "height": 11
+          }
+        },
+        {
+          "value": "Sale of Asset",
+          "box": {
+            "x": 443,
+            "y": 1014,
+            "width": 11,
+            "height": 10
+          }
+        },
+        {
+          "value": "Investment",
+          "box": {
+            "x": 567,
+            "y": 1014,
+            "width": 10,
+            "height": 10
+          }
+        },
+        {
+          "value": "Other",
+          "box": {
+            "x": 688,
+            "y": 1014,
+            "width": 10,
+            "height": 11
+          }
+        }
+      ]
+    },
+    "estimated_annual_income": {
+      "kind": "checkbox_group",
+      "label": "Estimated Annual Income",
+      "options": [
+        {
+          "value": "<1 Mil",
+          "box": {
+            "x": 238,
+            "y": 1043,
+            "width": 11,
+            "height": 10
+          }
+        },
+        {
+          "value": "1-5 Mil",
+          "box": {
+            "x": 300,
+            "y": 1043,
+            "width": 11,
+            "height": 11
+          }
+        },
+        {
+          "value": "5-10 Mil",
+          "box": {
+            "x": 367,
+            "y": 1044,
+            "width": 10,
+            "height": 10
+          }
+        },
+        {
+          "value": "10-25 Mil",
+          "box": {
+            "x": 441,
+            "y": 1044,
+            "width": 10,
+            "height": 10
+          }
+        },
+        {
+          "value": "> 25 Mil",
+          "box": {
+            "x": 521,
+            "y": 1044,
+            "width": 10,
+            "height": 10
+          }
+        }
+      ]
+    },
+    "minor_name": {
+      "kind": "manual",
+      "label": "Minor's Name",
+      "box": {
+        "x": 183,
+        "y": 1098,
+        "width": 340,
+        "height": 24
+      }
+    },
+    "minor_nrc": {
+      "kind": "manual",
+      "label": "Minor NRC/Birth Certificate No.",
+      "box": {
+        "x": 550,
+        "y": 1098,
+        "width": 370,
+        "height": 24
+      }
+    },
+    "minor_date_of_birth": {
+      "kind": "date_digits",
+      "label": "Minor Date of Birth (DD/MM/YYYY)",
+      "cells": [
+        {
+          "x": 216,
+          "y": 1129,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 238,
+          "y": 1129,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 271,
+          "y": 1129,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 294,
+          "y": 1129,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 325,
+          "y": 1129,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 348,
+          "y": 1129,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 372,
+          "y": 1129,
+          "width": 16,
+          "height": 16
+        },
+        {
+          "x": 396,
+          "y": 1129,
+          "width": 16,
+          "height": 16
+        }
+      ],
+      "format": "DDMMYYYY"
+    },
+    "minor_relationship": {
+      "kind": "manual",
+      "label": "Minor Relationship",
+      "box": {
+        "x": 550,
+        "y": 1127,
+        "width": 370,
+        "height": 22
+      }
+    },
+    "nominee_name": {
+      "kind": "manual",
+      "label": "Nominee Name",
+      "box": {
+        "x": 183,
+        "y": 1190,
+        "width": 320,
+        "height": 22
+      }
+    },
+    "nominee_account_number": {
+      "kind": "manual",
+      "label": "Nominee Account Number",
+      "box": {
+        "x": 550,
+        "y": 1190,
+        "width": 370,
+        "height": 22
+      }
+    },
+    "nominee_nrc": {
+      "kind": "manual",
+      "label": "Nominee NRC/Passport No.",
+      "box": {
+        "x": 183,
+        "y": 1218,
+        "width": 320,
+        "height": 22
+      }
+    },
+    "nominee_mobile": {
+      "kind": "manual",
+      "label": "Nominee Mobile Number",
+      "box": {
+        "x": 550,
+        "y": 1218,
+        "width": 370,
+        "height": 22
+      }
+    },
+    "nominee_address": {
+      "kind": "manual",
+      "label": "Nominee Address",
+      "box": {
+        "x": 183,
+        "y": 1246,
+        "width": 320,
+        "height": 22
+      }
+    },
+    "nominee_relationship": {
+      "kind": "manual",
+      "label": "Nominee Relationship",
+      "box": {
+        "x": 550,
+        "y": 1246,
+        "width": 370,
+        "height": 22
+      }
+    },
+    "introducer_name": {
+      "kind": "manual",
+      "label": "Introducer 1 Name",
+      "box": {
+        "x": 60,
+        "y": 1320,
+        "width": 330,
+        "height": 32
+      }
+    },
+    "introducer_nrc": {
+      "kind": "manual",
+      "label": "Introducer 1 NRC/Passport Number",
+      "box": {
+        "x": 400,
+        "y": 1320,
+        "width": 180,
+        "height": 32
+      }
+    },
+    "introducer_account_number": {
+      "kind": "manual",
+      "label": "Introducer 1 Account Number",
+      "box": {
+        "x": 590,
+        "y": 1320,
+        "width": 230,
+        "height": 32
+      }
+    },
+    "introducer_2_name": {
+      "kind": "manual",
+      "label": "Introducer 2 Name",
+      "box": {
+        "x": 60,
+        "y": 1360,
+        "width": 330,
+        "height": 32
+      }
+    },
+    "introducer_2_nrc": {
+      "kind": "manual",
+      "label": "Introducer 2 NRC/Passport Number",
+      "box": {
+        "x": 400,
+        "y": 1360,
+        "width": 180,
+        "height": 32
+      }
+    },
+    "introducer_2_account_number": {
+      "kind": "manual",
+      "label": "Introducer 2 Account Number",
+      "box": {
+        "x": 590,
+        "y": 1360,
+        "width": 230,
+        "height": 32
+      }
+    }
+  }
+}

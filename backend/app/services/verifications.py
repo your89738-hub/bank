@@ -1,10 +1,9 @@
 """Human verification events (A§5 step 8, A§6 `verification_logs`).
 
-Each decision appends one document with the corrected fields. Change values for the
-sensitive fields (`full_name`, `nrc_number`, `date_of_birth`, `phone_number`, `address`)
-and the free-text note are encrypted with the Phase 3 cipher before insert, with the
-field and direction bound as AAD, so the log never stores new PII in plaintext either
-(D32, D34, D45).
+Each decision appends one document with the corrected fields. Change values for the 32
+encrypted PII fields (D48) and the free-text note are encrypted with the Phase 3 cipher
+before insert, with the field and direction bound as AAD, so the log never stores new PII
+in plaintext either (D32, D34, D45).
 """
 
 from __future__ import annotations
@@ -16,15 +15,10 @@ from pydantic import BaseModel, ConfigDict
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.core.crypto import get_cipher, is_encrypted
+from app.models.fields import ENCRYPTED_FIELDS
 
 VERIFICATION_LOGS = "verification_logs"
-SENSITIVE_CHANGE_FIELDS = (
-    "full_name",
-    "nrc_number",
-    "date_of_birth",
-    "phone_number",
-    "address",
-)
+SENSITIVE_CHANGE_FIELDS = ENCRYPTED_FIELDS
 NOTE_AAD = "verification.note"
 
 

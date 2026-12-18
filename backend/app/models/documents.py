@@ -93,9 +93,10 @@ class BankForm(DocumentMeta):
 class ExtractedData(DocumentMeta):
     """Machine output for one form (§5 steps 5–7).
 
-    `fields` holds the eight §6.1 keys while the draft is still partial; free-text fields
-    hold the user's entry after step 8 (D18). `nrc_digits` keeps the recognised digit
-    groups separately because `nrc_number` waits for the user's letters (D39).
+    `fields` holds the 45 M CB keys (D10, extended by D48) while the draft is still
+    partial; free-text fields hold the user's entry after step 8 (D18). `nrc_digits`
+    keeps the recognised digit groups separately because `nrc_number` waits for the
+    user's letters on the provisional template (D39/D48).
     """
 
     form_id: BusinessId
@@ -135,7 +136,7 @@ class VerificationLog(DocumentMeta):
 
 
 class Customer(CustomerFields, DocumentMeta):
-    """The approved record (§5 step 9). Eight fields plus metadata (D10)."""
+    """The approved record (§5 step 9). The 45 M CB fields plus metadata (D10, D48)."""
 
     customer_id: BusinessId
     form_id: BusinessId

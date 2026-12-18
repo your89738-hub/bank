@@ -24,7 +24,13 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from pipeline.template import Box, FieldDef, FormTemplate, load_template
+from pipeline.template import (
+    PROVISIONAL_TEMPLATE_PATH,
+    Box,
+    FieldDef,
+    FormTemplate,
+    load_template,
+)
 
 FONT_CANDIDATES = {
     "header": ["arialbd.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf"],
@@ -80,6 +86,11 @@ def _decorations(template: FormTemplate) -> list[dict[str, Any]]:
     return decorations if isinstance(decorations, list) else []
 
 
+def _default_template() -> FormTemplate:
+    """Synthetic fixtures default to the provisional layout (D48)."""
+    return load_template(PROVISIONAL_TEMPLATE_PATH)
+
+
 def _draw_cell_border(draw: ImageDraw.ImageDraw, box: Box, color: int = 80, pad: int = 4) -> None:
     draw.rectangle(
         [box.x - pad, box.y - pad, box.x2 + pad - 1, box.y2 + pad - 1],
@@ -88,8 +99,28 @@ def _draw_cell_border(draw: ImageDraw.ImageDraw, box: Box, color: int = 80, pad:
     )
 
 
+def _draw_safe_cell_border(draw: ImageDraw.ImageDraw, box: Box, color: int = 80) -> None:
+    """Draw a thin outline just outside the ROI so a blank cell stays ink-free."""
+    draw.rectangle(
+        [box.x - 1, box.y - 1, box.x2, box.y2],
+        outline=color,
+        width=1,
+    )
+
+
 def render_blank(template: FormTemplate | None = None) -> Image.Image:
-    template = template or load_template()
+    template = template or _default_template()
+    provisional = template.version == "v1-provisional"
+    if (
+        not provisional
+        and template.reference_image is not None
+        and Path(template.reference_image).is_file()
+    ):
+        with Image.open(template.reference_image) as reference:
+            image = reference.convert("L")
+            if image.size != (template.width, template.height):
+                image = image.resize((template.width, template.height))
+            return image.copy()
     image = Image.new("L", (template.width, template.height), 252)
     draw = ImageDraw.Draw(image)
     ink = 30
@@ -113,7 +144,15 @@ def render_blank(template: FormTemplate | None = None) -> Image.Image:
     for field in template.fields.values():
         if field.kind == "manual" and field.box is not None:
             box = field.box
-            draw.text((box.x, box.y - 30), _short_label(field), fill=ink, font=label_font)
+            if provisional:
+                draw.text((box.x, box.y - 30), _short_label(field), fill=ink, font=label_font)
+            else:
+                draw.text(
+                    (box.x, max(frame.y + 2, box.y - 16)),
+                    _short_label(field)[:32],
+                    fill=ink,
+                    font=small_font,
+                )
             draw.rectangle(
                 [box.x, box.y, box.x2 - 1, box.y2 - 1],
                 outline=90,
@@ -121,60 +160,81 @@ def render_blank(template: FormTemplate | None = None) -> Image.Image:
             )
         elif field.kind in {"digit_cells", "date_digits", "integer_digits"}:
             first = field.cells[0]
-            if field.name == "nrc_township":
-                draw.text((80, first.y + 18), _short_label(field), fill=ink, font=label_font)
-                slash_font = _load_font(FONT_CANDIDATES["label"], 30)
-                draw.text((401, first.y + 34), "/", fill=ink, font=slash_font, anchor="mm")
-            elif field.name != "nrc_serial":
-                draw.text((80, first.y + 18), _short_label(field), fill=ink, font=label_font)
-            for cell in field.cells:
-                _draw_cell_border(draw, cell)
+            if provisional:
+                if field.name == "nrc_township":
+                    draw.text((80, first.y + 18), _short_label(field), fill=ink, font=label_font)
+                    slash_font = _load_font(FONT_CANDIDATES["label"], 30)
+                    draw.text((401, first.y + 34), "/", fill=ink, font=slash_font, anchor="mm")
+                elif field.name != "nrc_serial":
+                    draw.text((80, first.y + 18), _short_label(field), fill=ink, font=label_font)
+                for cell in field.cells:
+                    _draw_cell_border(draw, cell)
+            else:
+                draw.text(
+                    (4, max(frame.y + 2, first.y - 14)),
+                    _short_label(field)[:18],
+                    fill=ink,
+                    font=small_font,
+                )
+                for cell in field.cells:
+                    _draw_safe_cell_border(draw, cell)
         elif field.kind == "checkbox_group":
             first_box = field.options[0][1]
-            draw.text((80, first_box.y + 8), _short_label(field), fill=ink, font=label_font)
-            option_font = _load_font(FONT_CANDIDATES["label"], 21)
-            for value, box in field.options:
-                _draw_cell_border(draw, box)
+            if provisional:
+                draw.text((80, first_box.y + 8), _short_label(field), fill=ink, font=label_font)
+                option_font = _load_font(FONT_CANDIDATES["label"], 21)
+                for value, box in field.options:
+                    _draw_cell_border(draw, box)
+                    draw.text(
+                        (box.x2 + 14, box.y + 8),
+                        value,
+                        fill=ink,
+                        font=option_font,
+                    )
+            else:
                 draw.text(
-                    (box.x2 + 14, box.y + 8),
-                    value,
+                    (4, first_box.y),
+                    _short_label(field)[:8],
                     fill=ink,
-                    font=option_font,
+                    font=small_font,
+                )
+                for _, box in field.options:
+                    _draw_safe_cell_border(draw, box)
+
+    if provisional:
+        hint_font = _load_font(FONT_CANDIDATES["label"], 12)
+        for decoration in _decorations(template):
+            if decoration.get("kind") != "box":
+                continue
+            raw_box = decoration.get("box")
+            if not isinstance(raw_box, dict):
+                continue
+            box = Box.from_dict(raw_box)
+            draw.rectangle([box.x, box.y, box.x2 - 1, box.y2 - 1], outline=90, width=2)
+            hint = decoration.get("hint")
+            if hint:
+                draw.text(
+                    (box.x + box.width / 2, box.y + box.height / 2),
+                    str(hint),
+                    fill=125,
+                    font=hint_font,
+                    anchor="mm",
                 )
 
-    hint_font = _load_font(FONT_CANDIDATES["label"], 12)
-    for decoration in _decorations(template):
-        if decoration.get("kind") != "box":
-            continue
-        raw_box = decoration.get("box")
-        if not isinstance(raw_box, dict):
-            continue
-        box = Box.from_dict(raw_box)
-        draw.rectangle([box.x, box.y, box.x2 - 1, box.y2 - 1], outline=90, width=2)
-        hint = decoration.get("hint")
-        if hint:
-            draw.text(
-                (box.x + box.width / 2, box.y + box.height / 2),
-                str(hint),
-                fill=125,
-                font=hint_font,
-                anchor="mm",
-            )
-
-    draw.text(
-        (80, 1062),
-        "Digits, checkboxes and fixed vocabulary are machine-read (D18).",
-        fill=115,
-        font=small_font,
-    )
-    draw.text(
-        (80, 1082),
-        "Full name and address are entered by staff; branch comes from the uploader.",
-        fill=115,
-        font=small_font,
-    )
-    draw.rectangle([80, 1140, 919, 1319], outline=115, width=2)
-    draw.text((96, 1154), "For bank use only", fill=115, font=small_font)
+        draw.text(
+            (80, 1062),
+            "Digits, checkboxes and fixed vocabulary are machine-read (D18).",
+            fill=115,
+            font=small_font,
+        )
+        draw.text(
+            (80, 1082),
+            "Full name and address are entered by staff; branch comes from the uploader.",
+            fill=115,
+            font=small_font,
+        )
+        draw.rectangle([80, 1140, 919, 1319], outline=115, width=2)
+        draw.text((96, 1154), "For bank use only", fill=115, font=small_font)
     return image
 
 
@@ -274,54 +334,50 @@ def _normalise_digits(value: Any) -> str:
     return "".join(ch for ch in text if ch.isdigit())
 
 
+def _iso_to_ddmmyyyy(value: str) -> str:
+    raw = str(value)
+    if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+        return raw[8:10] + raw[5:7] + raw[0:4]
+    return raw
+
+
 def render_form(
     values: Mapping[str, Any] | None = None,
     *,
     seed: int = 0,
     template: FormTemplate | None = None,
 ) -> Image.Image:
-    template = template or load_template()
+    template = template or _default_template()
     values = values or {}
     rng = np.random.default_rng(seed)
     form = render_blank(template)
     draw = ImageDraw.Draw(form)
 
     field_values = dict(values)
-    if "date_of_birth" in field_values and fields_has(template, "date_of_birth"):
-        raw = str(field_values["date_of_birth"])
-        if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
-            field_values["date_of_birth"] = raw[8:10] + raw[5:7] + raw[0:4]
-    if "phone_number" in field_values:
-        field_values["phone_number"] = _normalise_digits(field_values["phone_number"])
-    if "initial_deposit" in field_values:
-        field_values["initial_deposit"] = _normalise_digits(field_values["initial_deposit"])
-
-    for name in ("nrc_township", "nrc_serial", "date_of_birth", "phone_number"):
-        if name in field_values and fields_has(template, name):
-            _write_digits(
-                form,
-                template.field(name),
-                _normalise_digits(field_values[name]),
-                rng,
-                align="left",
-            )
-    if "initial_deposit" in field_values and fields_has(template, "initial_deposit"):
-        deposit = _normalise_digits(field_values["initial_deposit"])
-        if deposit:
-            _write_digits(
-                form,
-                template.field("initial_deposit"),
-                deposit,
-                rng,
-                align="right",
-            )
-    if "account_type" in field_values and field_values["account_type"] is not None:
-        account_field = template.field("account_type")
-        selected = str(field_values["account_type"])
-        boxes = dict(account_field.options)
-        if selected not in boxes:
-            raise ValueError(f"unknown account_type: {selected}")
-        _draw_mark(draw, boxes[selected], rng)
+    for name, field in template.fields.items():
+        if name not in field_values or field_values[name] is None:
+            continue
+        value = field_values[name]
+        if field.kind == "date_digits":
+            raw = _iso_to_ddmmyyyy(str(value))
+            digits = _normalise_digits(raw)
+            if digits:
+                _write_digits(form, field, digits, rng, align="left")
+        elif field.kind == "digit_cells":
+            digits = _normalise_digits(value)
+            if digits:
+                _write_digits(form, field, digits, rng, align="left")
+        elif field.kind == "integer_digits":
+            digits = _normalise_digits(value)
+            if digits:
+                _write_digits(form, field, digits, rng, align="right")
+        elif field.kind == "checkbox_group":
+            selected = str(value)
+            boxes = dict(field.options)
+            if selected not in boxes:
+                raise ValueError(f"unknown {name}: {selected}")
+            _draw_mark(draw, boxes[selected], rng)
+        # Manual fields are human-entered and intentionally never rendered.
     return form
 
 
@@ -342,7 +398,7 @@ def render_scan(
     jpeg_quality: int | None = None,
 ) -> bytes:
     """Render a form, then simulate a skew/perspective scan and encode as PNG/JPEG."""
-    template = template or load_template()
+    template = template or _default_template()
     form = render_form(values, seed=seed, template=template)
     source = np.asarray(form, dtype=np.uint8)
     height, width = source.shape

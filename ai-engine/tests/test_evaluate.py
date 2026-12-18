@@ -6,7 +6,10 @@ from pathlib import Path
 import pytest
 
 from pipeline.evaluate import evaluate_manifest, load_manifest, main
+from pipeline.template import PROVISIONAL_TEMPLATE_PATH, load_template
 from tools.synthetic_form import render_scan
+
+PROVISIONAL_TEMPLATE = load_template(PROVISIONAL_TEMPLATE_PATH)
 
 SAMPLE_VALUES = {
     "nrc_township": "12",
@@ -48,7 +51,7 @@ def test_evaluate_manifest_reports_raw_per_field_accuracy(tmp_path: Path) -> Non
             }
         )
     manifest = _write_manifest(tmp_path, rows)
-    report = evaluate_manifest(manifest)
+    report = evaluate_manifest(manifest, template=PROVISIONAL_TEMPLATE)
 
     assert report["total_forms"] == 2
     assert report["extraction_errors"] == []
@@ -101,7 +104,7 @@ def test_evaluate_manifest_scores_wrong_and_skips_unlabelled(tmp_path: Path) -> 
             }
         ],
     )
-    report = evaluate_manifest(manifest)
+    report = evaluate_manifest(manifest, template=PROVISIONAL_TEMPLATE)
     assert report["total_forms"] == 1
     assert report["digits"]["date_of_birth"] == {
         "labelled": 1,
@@ -122,7 +125,7 @@ def test_evaluate_manifest_records_extraction_errors(tmp_path: Path) -> None:
         tmp_path,
         [{"image": "missing.png", "labels": {"account_type": "Savings"}}],
     )
-    report = evaluate_manifest(manifest)
+    report = evaluate_manifest(manifest, template=PROVISIONAL_TEMPLATE)
     assert report["total_forms"] == 1
     assert len(report["extraction_errors"]) == 1
     assert report["field_box_detection"]["detected"] == 0
@@ -142,9 +145,64 @@ def test_evaluate_manifest_accepts_explicit_nrc_groups(tmp_path: Path) -> None:
             }
         ],
     )
-    report = evaluate_manifest(manifest)
+    report = evaluate_manifest(manifest, template=PROVISIONAL_TEMPLATE)
     assert report["digits"]["nrc_township"]["accuracy"] == 1.0
     assert report["digits"]["nrc_serial"]["accuracy"] == 1.0
+
+
+def test_evaluate_manifest_scores_v2_machine_fields(tmp_path: Path) -> None:
+    template = load_template()
+    image_path = tmp_path / "form.png"
+    values = {
+        "date_of_birth": "1990-04-12",
+        "form_date": "2026-12-17",
+        "minor_date_of_birth": "2015-02-03",
+        "currency": "FCY",
+        "account_type": "Call",
+        "account_type_2": "Savings",
+        "account_type_3": "Current",
+        "gender": "Female",
+        "marital_status": "Married",
+        "nationality": "Other",
+        "education": "Graduate",
+        "occupation": "Self-employed",
+        "source_of_income": "Commission",
+        "estimated_annual_income": "5-10 Mil",
+    }
+    image_path.write_bytes(render_scan(values, seed=7, template=template))
+    manifest = _write_manifest(
+        tmp_path,
+        [{"image": "form.png", "labels": values}],
+    )
+    report = evaluate_manifest(manifest, template=template)
+
+    assert report["extraction_errors"] == []
+    assert report["template_version"] == "v2-mcb-2026"
+    for name in ("date_of_birth", "form_date", "minor_date_of_birth"):
+        assert report["digits"][name] == {
+            "labelled": 1,
+            "correct": 1,
+            "accuracy": 1.0,
+        }
+    for name in (
+        "currency",
+        "account_type",
+        "account_type_2",
+        "account_type_3",
+        "gender",
+        "marital_status",
+        "nationality",
+        "education",
+        "occupation",
+        "source_of_income",
+        "estimated_annual_income",
+    ):
+        assert report["checkbox_vocabulary"][name]["correct"] == 1, name
+        assert report["checkbox_vocabulary"][name]["accuracy"] == 1.0
+    assert report["checkbox_vocabulary"]["account_type"]["confusion"] == {
+        "Call": {"Call": 1}
+    }
+    assert "full_name" in report["manual_fields_not_scored"]
 
 
 def test_load_manifest_validates_lines(tmp_path: Path) -> None:
@@ -182,7 +240,16 @@ def test_evaluate_cli_writes_report(tmp_path: Path, capsys: pytest.CaptureFixtur
         ],
     )
     output = tmp_path / "report.json"
-    exit_code = main(["--manifest", str(manifest), "--output", str(output)])
+    exit_code = main(
+        [
+            "--manifest",
+            str(manifest),
+            "--template",
+            str(PROVISIONAL_TEMPLATE_PATH),
+            "--output",
+            str(output),
+        ]
+    )
     assert exit_code == 0
     written = json.loads(output.read_text(encoding="utf-8"))
     assert written["total_forms"] == 1

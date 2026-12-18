@@ -224,7 +224,7 @@ function FormPreview({
         <section className="extraction-card" aria-label="Verification">
           <div className="extraction-head">
             <div>
-              <h3>{canVerify ? 'Verify the eight fields' : 'Extracted draft'}</h3>
+              <h3>{canVerify ? 'Verify the 45 fields' : 'Extracted draft'}</h3>
               <span className="panel-note">
                 {canVerify
                   ? 'Check against the scan, correct, then approve or reject'

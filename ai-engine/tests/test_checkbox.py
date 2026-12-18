@@ -4,10 +4,10 @@ import numpy as np
 from PIL import ImageDraw
 
 from pipeline.checkbox import read_checkbox_group
-from pipeline.template import load_template
+from pipeline.template import PROVISIONAL_TEMPLATE_PATH, load_template
 from tools.synthetic_form import render_blank, render_form
 
-TEMPLATE = load_template()
+TEMPLATE = load_template(PROVISIONAL_TEMPLATE_PATH)
 ACCOUNT_FIELD = TEMPLATE.field("account_type")
 
 

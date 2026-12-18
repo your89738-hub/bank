@@ -1,22 +1,25 @@
 import { useState, type FormEvent } from 'react'
 
 import { ApiError, api } from '../api'
-import { formatDate } from '../format'
-import type {
-  AccountType,
-  ExtractedFieldValues,
-  Extraction,
-  FormRow,
-  VerificationFields,
-  VerificationResult,
-} from '../types'
 import {
-  confidenceText,
-  confidenceTitle,
+  DATE_FIELDS,
+  ENUM_OPTIONS,
+  FIELD_GROUPS,
   FIELD_LABELS,
+  FIELD_MAX_LENGTHS,
   FIELD_ORDER,
-  isLowConfidence,
-} from './ExtractionDraft'
+  MAX_DEPOSIT_MMK,
+  NRC_PATTERN,
+  PHONE_PATTERN,
+  REQUIRED_FIELDS,
+  isMachineCapable,
+  isMultiLineField,
+  isRequiredField,
+  type FieldKey,
+} from '../fields'
+import { formatDate } from '../format'
+import type { Extraction, FormRow, VerificationFields, VerificationResult } from '../types'
+import { confidenceText, confidenceTitle, isLowConfidence } from './ExtractionDraft'
 import { Notice } from './ui'
 
 type VerificationFormProps = {
@@ -25,33 +28,18 @@ type VerificationFormProps = {
   onVerified: (result: VerificationResult) => void
 }
 
-type DraftValues = {
-  full_name: string
-  nrc_number: string
-  date_of_birth: string
-  phone_number: string
-  address: string
-  account_type: AccountType | ''
-  initial_deposit: string
-}
+type DraftValues = Record<FieldKey, string>
 
 function initialValues(extraction: Extraction | null): DraftValues {
-  const fields = extraction?.fields
-  return {
-    full_name: fields?.full_name ?? '',
-    nrc_number: fields?.nrc_number ?? '',
-    date_of_birth: fields?.date_of_birth ?? '',
-    phone_number: fields?.phone_number ?? '',
-    address: fields?.address ?? '',
-    account_type: fields?.account_type ?? '',
-    initial_deposit:
-      fields?.initial_deposit === null || fields?.initial_deposit === undefined
-        ? ''
-        : String(fields.initial_deposit),
+  const values = {} as DraftValues
+  for (const field of FIELD_ORDER) {
+    const value = extraction?.fields[field]
+    values[field] = value === null || value === undefined ? '' : String(value)
   }
+  return values
 }
 
-function fieldConfidence(field: keyof ExtractedFieldValues, extraction: Extraction | null) {
+function fieldConfidence(field: FieldKey, extraction: Extraction | null) {
   const text = confidenceText(extraction?.confidence[field])
   if (!text) {
     return null
@@ -71,41 +59,55 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
   const [pending, setPending] = useState<'approve' | 'reject' | null>(null)
   const [confirmingReject, setConfirmingReject] = useState(false)
 
-  const set = <K extends keyof DraftValues>(key: K, value: DraftValues[K]) => {
-    setValues((current) => ({ ...current, [key]: value }))
+  const set = (field: FieldKey, value: string) => {
+    setValues((current) => ({ ...current, [field]: value }))
   }
 
   const buildFields = (): VerificationFields | null => {
-    const required = [
-      values.full_name,
-      values.nrc_number,
-      values.date_of_birth,
-      values.phone_number,
-      values.address,
-    ]
-    if (required.some((value) => value.trim() === '')) {
-      setError('Fill in all eight fields before approving the form.')
+    const missing = REQUIRED_FIELDS.filter((field) => values[field].trim() === '')
+    if (missing.length > 0) {
+      setError(
+        `Fill in all required fields before approving: ${missing
+          .map((field) => FIELD_LABELS[field])
+          .join(', ')}.`,
+      )
       return null
     }
-    if (!values.account_type) {
-      setError('Choose Savings or Current for the account type.')
+    if (!NRC_PATTERN.test(values.nrc_number.trim())) {
+      setError('NRC number must look like 12/ABC(N)123456.')
       return null
     }
-    const deposit = Number(values.initial_deposit)
-    if (values.initial_deposit.trim() === '' || !Number.isInteger(deposit) || deposit < 0) {
-      setError('Initial deposit must be a whole number of kyat.')
+    if (!PHONE_PATTERN.test(values.phone_number.trim())) {
+      setError('Phone number must be 09 followed by 7–9 digits, or +959.')
       return null
     }
-    return {
-      full_name: values.full_name.trim(),
-      nrc_number: values.nrc_number.trim(),
-      date_of_birth: values.date_of_birth,
-      phone_number: values.phone_number.trim(),
-      address: values.address.trim(),
-      branch: row.branch,
-      account_type: values.account_type,
-      initial_deposit: deposit,
+
+    let deposit: number | null = null
+    if (values.initial_deposit.trim() !== '') {
+      const parsed = Number(values.initial_deposit)
+      if (!Number.isInteger(parsed) || parsed < 0 || parsed > MAX_DEPOSIT_MMK) {
+        setError(
+          'Initial deposit must be a whole number of kyat between 0 and 1,000,000,000.',
+        )
+        return null
+      }
+      deposit = parsed
     }
+
+    const fields: Partial<Record<FieldKey, unknown>> = {}
+    for (const field of FIELD_ORDER) {
+      if (field === 'branch') {
+        fields.branch = row.branch
+        continue
+      }
+      if (field === 'initial_deposit') {
+        fields.initial_deposit = deposit
+        continue
+      }
+      const raw = values[field].trim()
+      fields[field] = raw === '' ? null : raw
+    }
+    return fields as VerificationFields
   }
 
   const approve = async (event: FormEvent) => {
@@ -146,15 +148,109 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
   }
 
   const busy = pending !== null
+  const today = new Date().toISOString().slice(0, 10)
   const issues = extraction?.validation.issues ?? []
   const nrcDigits = extraction?.nrc_digits
   const hasNrcDigits = nrcDigits && (nrcDigits.township || nrcDigits.serial)
+
+  const renderInput = (field: FieldKey) => {
+    const inputId = `verify-${row.form_id}-${field}`
+    const required = isRequiredField(field)
+    const maxLength = FIELD_MAX_LENGTHS[field]
+    const options = ENUM_OPTIONS[field]
+
+    if (field === 'branch') {
+      return <input id={inputId} type="text" value={row.branch} disabled readOnly />
+    }
+
+    if (options) {
+      return (
+        <select
+          id={inputId}
+          value={values[field]}
+          onChange={(event) => set(field, event.target.value)}
+          required={required}
+          disabled={busy}
+        >
+          <option value="">{required ? `Select ${FIELD_LABELS[field].toLowerCase()}` : 'Not provided'}</option>
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      )
+    }
+
+    if (DATE_FIELDS.includes(field)) {
+      return (
+        <input
+          id={inputId}
+          type="date"
+          value={values[field]}
+          onChange={(event) => set(field, event.target.value)}
+          max={field === 'form_date' ? undefined : today}
+          required={required}
+          disabled={busy}
+        />
+      )
+    }
+
+    if (field === 'initial_deposit') {
+      return (
+        <input
+          id={inputId}
+          type="number"
+          min={0}
+          max={MAX_DEPOSIT_MMK}
+          step={1}
+          value={values[field]}
+          onChange={(event) => set(field, event.target.value)}
+          placeholder="Optional"
+          disabled={busy}
+        />
+      )
+    }
+
+    if (isMultiLineField(field)) {
+      return (
+        <textarea
+          id={inputId}
+          value={values[field]}
+          onChange={(event) => set(field, event.target.value)}
+          rows={2}
+          maxLength={maxLength}
+          required={required}
+          disabled={busy}
+        />
+      )
+    }
+
+    return (
+      <input
+        id={inputId}
+        type={field === 'phone_number' ? 'tel' : 'text'}
+        value={values[field]}
+        onChange={(event) => set(field, event.target.value)}
+        placeholder={
+          field === 'nrc_number'
+            ? '12/ABC(N)123456'
+            : field === 'phone_number'
+              ? '09771234567'
+              : undefined
+        }
+        maxLength={maxLength}
+        required={required}
+        disabled={busy}
+      />
+    )
+  }
 
   return (
     <form className="verification-form" onSubmit={approve}>
       {!extraction && (
         <p className="extraction-empty">
-          No extraction draft is available. Enter the eight fields from the scanned form.
+          No extraction draft is available. Enter the M CB fields from the scanned form.
         </p>
       )}
       {error && (
@@ -171,7 +267,7 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
               <span>
                 <strong>
                   {issue.field
-                    ? (FIELD_LABELS[issue.field as keyof ExtractedFieldValues] ?? issue.field)
+                    ? (FIELD_LABELS[issue.field as FieldKey] ?? issue.field)
                     : 'Form'}
                   :
                 </strong>{' '}
@@ -182,150 +278,51 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
         </ul>
       )}
 
-      <div className="verify-fields">
-        {FIELD_ORDER.map((field) => {
-          const label = FIELD_LABELS[field]
-          const inputId = `verify-${row.form_id}-${field}`
-          const low = isLowConfidence(extraction, field)
-          if (field === 'branch') {
-            return (
-              <div className="verify-field" key={field}>
-                <label htmlFor={inputId}>
-                  {label}
-                  <span className="verify-tag">Fixed from uploader profile</span>
-                </label>
-                <input id={inputId} type="text" value={row.branch} disabled readOnly />
-              </div>
-            )
-          }
-
-          let input
-          if (field === 'full_name') {
-            input = (
-              <input
-                id={inputId}
-                type="text"
-                value={values.full_name}
-                onChange={(event) => set('full_name', event.target.value)}
-                maxLength={120}
-                required
-                disabled={busy}
-              />
-            )
-          } else if (field === 'nrc_number') {
-            input = (
-              <>
-                <input
-                  id={inputId}
-                  type="text"
-                  value={values.nrc_number}
-                  onChange={(event) => set('nrc_number', event.target.value)}
-                  placeholder="12/ABC(N)123456"
-                  maxLength={40}
-                  required
-                  disabled={busy}
-                />
-                {hasNrcDigits && (
-                  <small className="verify-hint">
-                    Digits read on the form: {nrcDigits.township ?? '—'} /{' '}
-                    {nrcDigits.serial ?? '—'}. Add the NRC type letters.
-                  </small>
-                )}
-              </>
-            )
-          } else if (field === 'date_of_birth') {
-            input = (
-              <input
-                id={inputId}
-                type="date"
-                value={values.date_of_birth}
-                onChange={(event) => set('date_of_birth', event.target.value)}
-                max={new Date().toISOString().slice(0, 10)}
-                required
-                disabled={busy}
-              />
-            )
-          } else if (field === 'phone_number') {
-            input = (
-              <input
-                id={inputId}
-                type="tel"
-                value={values.phone_number}
-                onChange={(event) => set('phone_number', event.target.value)}
-                placeholder="09771234567"
-                maxLength={15}
-                required
-                disabled={busy}
-              />
-            )
-          } else if (field === 'address') {
-            input = (
-              <textarea
-                id={inputId}
-                value={values.address}
-                onChange={(event) => set('address', event.target.value)}
-                rows={2}
-                maxLength={250}
-                required
-                disabled={busy}
-              />
-            )
-          } else if (field === 'account_type') {
-            input = (
-              <select
-                id={inputId}
-                value={values.account_type}
-                onChange={(event) =>
-                  set('account_type', event.target.value as AccountType | '')
-                }
-                required
-                disabled={busy}
-              >
-                <option value="">Select account type</option>
-                <option value="Savings">Savings</option>
-                <option value="Current">Current</option>
-              </select>
-            )
-          } else {
-            input = (
-              <input
-                id={inputId}
-                type="number"
-                min={0}
-                step={1}
-                value={values.initial_deposit}
-                onChange={(event) => set('initial_deposit', event.target.value)}
-                placeholder="50000"
-                required
-                disabled={busy}
-              />
-            )
-          }
-
-          const extractedText =
-            field === 'date_of_birth' && extraction?.fields.date_of_birth
-              ? formatDate(extraction.fields.date_of_birth)
-              : null
-
-          return (
-            <div
-              className={`verify-field${low ? ' low-confidence' : ''}`}
-              key={field}
-            >
-              <label htmlFor={inputId}>
-                {label}
-                {fieldConfidence(field, extraction)}
-              </label>
-              {input}
-              {extractedText && (
-                <small className="verify-hint">
-                  Machine read{low ? ' (low confidence)' : ''}: {extractedText}
-                </small>
-              )}
-            </div>
-          )
-        })}
-      </div>
+      {FIELD_GROUPS.map((group) => (
+        <section className="verify-group" key={group.id}>
+          <h4 className="verify-group-title">{group.title}</h4>
+          <div className="verify-fields">
+            {group.fields.map((field) => {
+              const label = FIELD_LABELS[field]
+              const inputId = `verify-${row.form_id}-${field}`
+              const low = isLowConfidence(extraction, field)
+              const wide = isMultiLineField(field)
+              const extracted = extraction?.fields[field]
+              const showMachineHint =
+                extraction !== null &&
+                extraction !== undefined &&
+                DATE_FIELDS.includes(field) &&
+                isMachineCapable(field, extraction.template_version) &&
+                extracted !== null &&
+                extracted !== undefined
+              return (
+                <div
+                  className={`verify-field${low ? ' low-confidence' : ''}${wide ? ' verify-wide' : ''}`}
+                  key={field}
+                >
+                  <div className="verify-label">
+                    <label htmlFor={inputId}>{label}</label>
+                    {fieldConfidence(field, extraction)}
+                  </div>
+                  {renderInput(field)}
+                  {field === 'nrc_number' && hasNrcDigits && (
+                    <small className="verify-hint">
+                      Digits read on the form: {nrcDigits.township ?? '—'} /{' '}
+                      {nrcDigits.serial ?? '—'}. Add the NRC type letters.
+                    </small>
+                  )}
+                  {showMachineHint && (
+                    <small className="verify-hint">
+                      Machine read{low ? ' (low confidence)' : ''}:{' '}
+                      {formatDate(String(extracted))}
+                    </small>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      ))}
 
       <div className="verify-note">
         <label htmlFor={`verification-note-${row.form_id}`}>
@@ -386,7 +383,8 @@ export function VerificationForm({ row, extraction, onVerified }: VerificationFo
         )}
       </div>
       <p className="extraction-note">
-        Approving encrypts and saves the eight fields to Customers. RPA is not started.
+        Approving encrypts and saves the 45 M CB fields to Customers. Optional fields may be
+        left blank. RPA is not started.
       </p>
     </form>
   )

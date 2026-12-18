@@ -58,7 +58,7 @@ def test_parse_requires_every_top_level_key() -> None:
         parse_engine_result(payload)
 
 
-def test_parse_requires_exactly_the_eight_field_keys() -> None:
+def test_parse_requires_exactly_the_45_field_keys() -> None:
     extra = make_engine_result()
     extra["fields"]["email"] = "a@b.c"
     missing = make_engine_result()
@@ -82,6 +82,74 @@ def test_parse_requires_exactly_the_eight_field_keys() -> None:
 def test_parse_rejects_machine_values_for_human_owned_fields(field: str, value: str) -> None:
     with pytest.raises(EngineContractError):
         parsed(**{field: value})
+
+
+def test_parse_accepts_the_v2_real_template_payload() -> None:
+    payload = make_engine_result(
+        template_version="v2-mcb-2026",
+        fields={"form_date": "2026-12-17", "currency": "MMK", "gender": "Male"},
+        confidence={"form_date": 0.9, "currency": 0.95, "gender": 0.91},
+    )
+    result = parse_engine_result(payload)
+
+    assert result.template_version == "v2-mcb-2026"
+    assert result.fields.phone_number is None
+    assert result.fields.initial_deposit is None
+    assert result.fields.form_date == date(2026, 12, 17)
+    assert result.confidence.phone_number is None
+    assert result.nrc_digits == NrcDigits(township=None, serial=None)
+
+
+def test_parse_rejects_provisional_only_machine_fields_on_the_real_template() -> None:
+    payload = make_engine_result(template_version="v2-mcb-2026")
+    payload["fields"]["phone_number"] = "09771234567"
+    payload["confidence"]["phone_number"] = 0.9
+    with pytest.raises(EngineContractError):
+        parse_engine_result(payload)
+
+    deposit = make_engine_result(template_version="v2-mcb-2026")
+    deposit["fields"]["initial_deposit"] = 50000
+    deposit["confidence"]["initial_deposit"] = 0.9
+    with pytest.raises(EngineContractError):
+        parse_engine_result(deposit)
+
+
+def test_validate_v2_reports_human_entry_phone_and_optional_deposit() -> None:
+    payload = make_engine_result(
+        template_version="v2-mcb-2026",
+        fields={"form_date": "2026-12-17", "currency": "MMK"},
+        confidence={"form_date": 0.9, "currency": 0.95},
+    )
+    report = validate_extraction(
+        parse_engine_result(payload),
+        uploader_branch=Branch.MEIKTILA,
+        today=TODAY,
+    ).validation
+
+    issues = issue_keys(report)
+    assert ("phone_number", "human_entry_required", IssueSeverity.WARNING) in issues
+    assert "phone_number" in report.missing_fields
+    assert "initial_deposit" not in report.missing_fields
+    assert ("nrc_number", "nrc_digits_missing", IssueSeverity.WARNING) not in issues
+
+
+def test_validate_maps_extended_field_warnings_generically() -> None:
+    payload = make_engine_result(
+        template_version="v2-mcb-2026",
+        fields={"form_date": None, "gender": None},
+        confidence={"form_date": None, "gender": None},
+        warnings=["form_date_invalid", "gender_ambiguous", "digit_gap:minor_date_of_birth"],
+    )
+    report = validate_extraction(
+        parse_engine_result(payload),
+        uploader_branch=Branch.MEIKTILA,
+        today=TODAY,
+    ).validation
+
+    issues = issue_keys(report)
+    assert ("form_date", "form_date_invalid", IssueSeverity.ERROR) in issues
+    assert ("gender", "gender_ambiguous", IssueSeverity.ERROR) in issues
+    assert ("minor_date_of_birth", "digit_gap", IssueSeverity.WARNING) in issues
 
 
 def test_parse_rejects_account_type_outside_fixed_vocabulary() -> None:
@@ -117,7 +185,7 @@ def test_parse_rejects_confidence_outside_unit_interval() -> None:
         parse_engine_result(payload)
 
 
-def test_parse_requires_exactly_eight_confidence_keys() -> None:
+def test_parse_requires_exactly_45_confidence_keys() -> None:
     payload = make_engine_result()
     payload["confidence"].pop("full_name")
 
@@ -210,7 +278,7 @@ def test_validate_flags_a_form_branch_that_disagrees_with_the_uploader() -> None
     )
 
 
-def test_validate_passes_only_when_all_eight_fields_are_valid() -> None:
+def test_validate_passes_with_the_six_required_fields() -> None:
     base = parsed()
     complete = ExtractedFields(
         **{
@@ -472,10 +540,11 @@ def test_validate_reports_missing_machine_fields_as_warnings() -> None:
         "date_of_birth",
         "phone_number",
         "account_type",
-        "initial_deposit",
     }
-    for field in ("date_of_birth", "phone_number", "account_type", "initial_deposit"):
+    for field in ("date_of_birth", "phone_number", "account_type"):
         assert (field, "not_recognized", IssueSeverity.WARNING) in issue_keys(report)
+    # D48: initial_deposit is optional on the real form, so absence is not missing.
+    assert "initial_deposit" not in report.missing_fields
 
 
 def test_validate_treats_blank_human_fields_as_missing_and_invalid() -> None:

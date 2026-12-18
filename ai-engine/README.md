@@ -7,6 +7,8 @@ Implements the local pipeline of §5 under three binding decisions:
 - **D27** — one printed form template for all four branches. Field boxes are defined
   once and versioned with that template.
 - **D28** — the accuracy threshold is measured in Phase 1.5, not guessed.
+- **D48** — the default template is the real M CB blank form (`v2-mcb-2026`) and the
+  contract carries 45 fields; real-form accuracy is still unmeasured.
 
 Phase 6 is delivered (D39). The engine is local-only and returns field values with
 per-field confidence plus evidence; it never writes to MongoDB and never calls RPA.
@@ -25,19 +27,19 @@ image bytes/path
   -> digits.py       illumination flattening, Otsu ink mask, grid-line/sliver/frame
                      filtering, MNIST-style normalisation, local NumPy MLP digit
                      classification with per-cell top-2 margin
-  -> checkbox.py     ink-density reading of the account_type checkbox group
-  -> extract.py      assemble the eight D10 fields + confidence + evidence + warnings,
+  -> checkbox.py     ink-density reading of each template checkbox group
+  -> extract.py      assemble the 45 D48 fields + confidence + evidence + warnings,
                      applying gap and unreliable-page fail-safes
 ```
 
 | Module | Purpose |
 |--------|---------|
-| `pipeline/template.py` | loads and validates `models/template_v1.json` and its required `reference_image` |
+| `pipeline/template.py` | loads and validates `models/template_mcb_v2.json` (default) or `models/template_v1.json` (provisional), plus each required `reference_image` |
 | `pipeline/preprocess.py` | image decode; shadow-tolerant page-frame detection; reference-image orientation matching; fallback warning `page_frame_not_detected` |
 | `pipeline/segmentation.py` | shared ink mask, border-line/sliver and hollow-frame filtering |
 | `pipeline/digits.py` | digit cell reading with confidence margin, MNIST-style canvas, `DigitClassifier` |
-| `pipeline/checkbox.py` | checkbox group reading, ambiguous-mark detection |
-| `pipeline/extract.py` | `extract_form(...) -> ExtractionResult` (the public entry point) |
+| `pipeline/checkbox.py` | generic checkbox-group reading, ambiguous-mark detection |
+| `pipeline/extract.py` | `extract_form(...) -> ExtractionResult` (the public entry point; generic by template field kind) |
 | `pipeline/evaluate.py` | D28 evaluation harness over a JSONL manifest |
 | `pipeline/__main__.py` | CLI: `python -m pipeline <image>` |
 
@@ -57,9 +59,9 @@ image bytes/path
   `page_orientation_unverified` is present, all machine values, NRC digit groups and
   confidences are withheld (`None`); diagnostics stay in `evidence`, which the backend
   drops.
-- **Digit gaps:** phone number, initial deposit and NRC digit groups are withheld when
-  any internal blank cell is found (`digit_gap:<field>`); a shorter number is never
-  returned as if complete.
+- **Digit gaps:** any digit field (`digit_cells`, `date_digits`, `integer_digits`) and the
+  NRC digit groups are withheld when any internal blank cell is found
+  (`digit_gap:<field>`); a shorter number is never returned as if complete.
 - **Low confidence:** any non-empty digit cell with confidence `< 0.80` or top-2
   margin `< 0.20` adds `digit_low_confidence:<field>`; the backend maps it to a
   `low_confidence_read` warning and also flags fields with confidence `< 0.75`.
@@ -70,42 +72,49 @@ image bytes/path
 
 ### Output contract
 
-`extract_form(source, template=None, classifier=None)` returns eight field keys
-(§6.1/D10):
+`extract_form(source, template=None, classifier=None)` returns all 45 D48 field keys
+(`FIELD_ORDER`; the original eight D10 keys first). The template decides which fields
+are machine-read; absent or unread fields stay `None`:
 
-| Field | Value from engine |
-|-------|-------------------|
-| `full_name`, `address` | `None` — human-entered (D18) |
-| `branch` | `None` — taken from the uploader's profile (D13) |
-| `nrc_number` | `None` — letters are human-entered; digit groups are returned in `nrc_digits` (`township`, `serial`) per §6.2 |
-| `date_of_birth` | ISO `YYYY-MM-DD` when the 8 cells read as a valid DDMMYYYY date, else `None` with a warning |
-| `phone_number` | digit string (no formatting), `None` if blank |
-| `account_type` | `Savings` or `Current`, `None` if no box is marked |
-| `initial_deposit` | whole-kyat integer, `None` if blank |
+- `full_name`, `address`, `nrc_number`, manual names/IDs/contact/employment/nominee/
+  introducer text and `branch` are always `None` (human entry or uploader profile,
+  D13/D18).
+- On the default `v2-mcb-2026` template the 14 machine fields are `date_of_birth`,
+  `form_date`, `account_type`, `account_type_2`, `account_type_3`, `currency`, `gender`,
+  `marital_status`, `nationality`, `education`, `occupation`, `source_of_income`,
+  `estimated_annual_income` and `minor_date_of_birth`. `phone_number` and
+  `initial_deposit` stay `None` there (manual/optional).
+- On `v1-provisional`, `phone_number` (digit string) and `initial_deposit` (whole-kyat
+  integer) are also machine-read; `nrc_number` stays `None` with its digit groups in
+  `nrc_digits` (`township`, `serial`). On `v2-mcb-2026`, `nrc_digits` is
+  `{township: None, serial: None}`.
 
-`confidence` has the same eight keys: `None` for machine-not-read fields, otherwise
-alignment confidence multiplied by recognition confidence (0–1). The result also
-carries `template_version`, `engine_version`, `warnings`, `image` (page detection info),
-`field_boxes` (canonical boxes/cells for the D14 overlay), `evidence` (per-cell digits
-and confidences, checkbox ink ratios) and `timings_ms`.
+`confidence` has the same 45 keys: `None` for human/uploader or not-read fields,
+otherwise alignment confidence multiplied by recognition confidence (0–1). The result
+also carries `template_version`, `engine_version`, `warnings`, `image` (page detection
+info), `field_boxes` (canonical boxes/cells for the D14 overlay), `evidence` (per-cell
+digits and confidences, checkbox ink ratios) and `timings_ms`.
 
-Warnings are explicit rather than silent: `page_frame_not_detected`,
-`page_orientation_suspect`, `page_orientation_unverified`, `date_of_birth_invalid`,
-`date_of_birth_incomplete`, `digit_gap:<field>`,
+Warnings are explicit rather than silent and field-scoped where applicable:
+`page_frame_not_detected`, `page_orientation_suspect`, `page_orientation_unverified`,
+`<field>_invalid`, `<field>_incomplete`, `<field>_ambiguous`, `digit_gap:<field>`,
 `digit_count_below_minimum:<field>`, `digit_count_above_maximum:<field>`,
-`digit_count_out_of_range:<field>`, `digit_low_confidence:<field>`,
-`account_type_ambiguous`.
+`digit_count_out_of_range:<field>` and `digit_low_confidence:<field>`.
 
 ## Template
 
-`models/template_v1.json` is the **provisional** single form template
-(`v1-provisional`, canonical 1000×1414 px, A4 proportions). It must reference a
-canonical-size `reference_image` (`template_v1_preview.png`) for orientation matching;
-`load_template` fails fast if the reference is missing, undecodable or the wrong size.
-No scan of the bank's actual printed form is in the repository yet, so its cell
-coordinates are provisional. Calibrating to the real form means shipping a new template
-JSON/version string (with its reference image); no engine code changes.
-`account_type` is a two-box checkbox group; branch is not on the form.
+`models/template_mcb_v2.json` (version `v2-mcb-2026`, canonical 1000×1414 px) is the
+default template for the supplied blank M CB pages 01 and 04. It defines 43 fields,
+omits `branch` and `initial_deposit`, carries field-kind definitions for digit/date
+cells and fixed-vocabulary checkbox groups, and references
+`models/template_mcb_v2_reference.png` for orientation matching. Only blank pages
+have been supplied, so cell calibration and real-form accuracy still await filled
+samples and pages 02–03; synthetic v2 tests do not establish real-form accuracy.
+
+`models/template_v1.json` (`v1-provisional`) remains available for legacy synthetic
+fixtures and explicit provisional-template tests. Each template must reference a
+canonical-size `reference_image`; `load_template` fails fast if it is missing,
+undecodable or the wrong size.
 
 ## Digit model
 
@@ -123,8 +132,10 @@ during training, not a held-out real-handwriting/generalisation measure.
 paths relative to the manifest) and reports **raw per-field accuracy** separately for:
 
 - `field_box_detection` — page-frame/template alignment rate, method breakdown and mean confidence
-- `digits` — `date_of_birth`, `phone_number`, `initial_deposit`, plus `nrc_township` / `nrc_serial`
-- `checkbox_vocabulary` — `account_type` accuracy and confusion table
+- `digits` — every template `digit_cells` / `date_digits` / `integer_digits` field,
+  plus provisional `nrc_township` / `nrc_serial`
+- `checkbox_vocabulary` — every template `checkbox_group` field and its confusion
+  table
 
 No numeric threshold is applied or implied (`threshold_applied: false`). Labels may
 give `nrc_number` in full (e.g. `12/ABC(N)123456`) or explicit `nrc_township` /

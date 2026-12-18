@@ -1,8 +1,8 @@
-"""Human verification and approval orchestration (A§5 steps 8-9, D12-D16).
+"""Human verification and approval orchestration (A§5 steps 8-9, D12-D16, D48).
 
-The uploader reviews the latest extraction draft, corrects the eight fields and either
-approves (the customer record is encrypted and saved, the form becomes `approved`) or
-rejects (no customer record, the form becomes `rejected`). Only the uploader may decide:
+The uploader reviews the latest extraction draft, corrects the 45 M CB fields (D48) and
+either approves (the customer record is encrypted and saved, the form becomes `approved`)
+or rejects (no customer record, the form becomes `rejected`). Only the uploader may decide:
 an administrator can view the form but never approve a customer record (D12). Branch is
 fixed to the uploader's profile (D13). Neither path triggers RPA (Phase 9).
 """
@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.models.customer import CustomerFields, ExtractedFields
 from app.models.enums import PipelineStage, RecordStatus, StageState
+from app.models.fields import FIELD_ORDER
 from app.services.customers import (
     CustomerExistsError,
     CustomerRepository,
@@ -24,17 +25,6 @@ from app.services.extractions import ExtractionRepository
 from app.services.forms import FormRepository, FormRow
 from app.services.users import UserPublic
 from app.services.verifications import VerificationRepository, VerificationRow
-
-FIELD_ORDER = (
-    "full_name",
-    "nrc_number",
-    "date_of_birth",
-    "phone_number",
-    "address",
-    "branch",
-    "account_type",
-    "initial_deposit",
-)
 
 Decision = Literal["approve", "reject"]
 
@@ -132,7 +122,7 @@ class VerificationService:
         if decision == "reject":
             return await self._reject(viewer, form, clean_note)
         if fields is None:
-            raise VerificationFailedError("Approval requires all eight fields")
+            raise VerificationFailedError("Approval requires the customer fields")
         if fields.branch is not form.branch:
             raise BranchMismatchError(
                 f"Branch is fixed to the uploader's branch ({form.branch.value})"

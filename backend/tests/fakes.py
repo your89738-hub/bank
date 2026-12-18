@@ -14,7 +14,13 @@ from itertools import count
 from pathlib import Path
 from typing import Any
 
-from app.core.masking import mask_address, mask_name, mask_nrc, mask_phone
+from app.core.masking import (
+    mask_address,
+    mask_name,
+    mask_nrc,
+    mask_phone,
+    mask_text,
+)
 from app.core.storage import LocalStorage, StagedFile, StorageBackend, StoredBlob
 from app.models.enums import (
     AccountType,
@@ -26,6 +32,7 @@ from app.models.enums import (
     StageState,
     UserRole,
 )
+from app.models.fields import EXTENDED_FIELDS, FIELD_ORDER, MASK_KINDS
 from app.services.audit import AuditEvent
 from app.services.customers import (
     ApprovedCustomer,
@@ -334,10 +341,11 @@ def make_customer(
     address: str = "No. 12, Meiktila",
     branch: Branch = Branch.MEIKTILA,
     account_type: AccountType = AccountType.SAVINGS,
-    initial_deposit: int = 50_000,
+    initial_deposit: int | None = 50_000,
     status: RecordStatus = RecordStatus.APPROVED,
     created_by: str = OWNER_ID,
     created_at: datetime | None = None,
+    **extended: Any,
 ) -> dict:
     return {
         "_id": row_id,
@@ -351,10 +359,32 @@ def make_customer(
         "branch": branch.value,
         "account_type": account_type.value,
         "initial_deposit": initial_deposit,
+        **{field: None for field in EXTENDED_FIELDS},
+        **extended,
         "status": status.value,
         "created_by": created_by,
         "created_at": created_at or datetime.now(UTC),
     }
+
+
+_CUSTOMER_MASKERS = {
+    "name": mask_name,
+    "nrc": mask_nrc,
+    "phone": mask_phone,
+    "address": mask_address,
+    "text": mask_text,
+}
+
+
+def _display_date(value: Any) -> Any:
+    from datetime import date as date_type
+
+    if value is None or isinstance(value, date_type):
+        return value
+    try:
+        return date_type.fromisoformat(str(value))
+    except ValueError:
+        return str(value)
 
 
 class FakeCustomerRepository:
@@ -370,33 +400,27 @@ class FakeCustomerRepository:
 
     def _row(self, document: dict, viewer: UserPublic, *, reveal: bool) -> CustomerRow:
         masked = not (reveal or document["created_by"] == viewer.id)
-        shown = (
-            {
-                **document,
-                "full_name": mask_name(document["full_name"]),
-                "nrc_number": mask_nrc(document["nrc_number"]),
-                "phone_number": mask_phone(document["phone_number"]),
-                "address": mask_address(document["address"]),
-            }
-            if masked
-            else document
-        )
-        from datetime import date
-
+        shown = dict(document)
+        if masked:
+            for field, kind in MASK_KINDS.items():
+                value = shown.get(field)
+                if value is not None:
+                    shown[field] = _CUSTOMER_MASKERS[kind](str(value))
+        values: dict[str, Any] = {}
+        for field in FIELD_ORDER:
+            value = shown.get(field)
+            if field == "date_of_birth":
+                value = _display_date(document.get("date_of_birth"))
+            elif field in {"form_date", "minor_date_of_birth"}:
+                value = _display_date(value)
+            values[field] = value
+        if values.get("initial_deposit") is not None:
+            values["initial_deposit"] = int(values["initial_deposit"])
         return CustomerRow(
             id=document["_id"],
             customer_id=document["customer_id"],
             form_id=document["form_id"],
-            full_name=shown["full_name"],
-            nrc_number=shown["nrc_number"],
-            date_of_birth=date.fromisoformat(document["date_of_birth"])
-            if isinstance(document["date_of_birth"], str)
-            else document["date_of_birth"],
-            phone_number=shown["phone_number"],
-            address=shown["address"],
-            branch=document["branch"],
-            account_type=document["account_type"],
-            initial_deposit=document["initial_deposit"],
+            **values,
             status=document["status"],
             created_by=document["created_by"],
             created_at=document["created_at"],
@@ -483,7 +507,11 @@ class FakeCustomerRepository:
             address=document["address"],
             branch=Branch(document["branch"]),
             account_type=AccountType(document["account_type"]),
-            initial_deposit=int(document["initial_deposit"]),
+            initial_deposit=(
+                None
+                if document.get("initial_deposit") is None
+                else int(document["initial_deposit"])
+            ),
         )
 
     async def list_approved_for_rpa(self, *, limit: int = 1000) -> list[ApprovedCustomer]:
@@ -748,32 +776,44 @@ def make_engine_result(
     warnings: list[str] | None = None,
     **overrides: Any,
 ) -> dict[str, Any]:
-    """A valid Phase 6 `extract_form(...).to_dict()` payload for fake-engine tests."""
+    """A valid Phase 6 `extract_form(...).to_dict()` payload for fake-engine tests.
+
+    Defaults to the legacy `v1-provisional` template. Pass
+    `template_version="v2-mcb-2026"` to get a real-template-shaped payload where
+    `phone_number`/`initial_deposit` and the NRC digit groups are absent.
+    """
+    template_version = str(overrides.get("template_version", "v1-provisional"))
+    provisional = template_version == "v1-provisional"
+    base_fields: dict[str, Any] = {key: None for key in FIELD_ORDER}
+    base_fields.update(
+        {
+            "date_of_birth": "1990-05-04",
+            "phone_number": "09771234567" if provisional else None,
+            "account_type": "Savings",
+            "initial_deposit": 50000 if provisional else None,
+        }
+    )
+    base_confidence: dict[str, Any] = {key: None for key in FIELD_ORDER}
+    base_confidence.update(
+        {
+            "nrc_number": 0.92 if provisional else None,
+            "date_of_birth": 0.95,
+            "phone_number": 0.9 if provisional else None,
+            "account_type": 0.96,
+            "initial_deposit": 0.93 if provisional else None,
+        }
+    )
     payload: dict[str, Any] = {
         "engine_version": "openflow-ai-0.6.0",
         "template_id": "openflow-account-opening",
-        "template_version": "v1-provisional",
-        "fields": {
-            "full_name": None,
-            "nrc_number": None,
-            "date_of_birth": "1990-05-04",
-            "phone_number": "09771234567",
-            "address": None,
-            "branch": None,
-            "account_type": "Savings",
-            "initial_deposit": 50000,
-        },
-        "confidence": {
-            "full_name": None,
-            "nrc_number": 0.92,
-            "date_of_birth": 0.95,
-            "phone_number": 0.9,
-            "address": None,
-            "branch": None,
-            "account_type": 0.96,
-            "initial_deposit": 0.93,
-        },
-        "nrc_digits": {"township": "12", "serial": "123456"},
+        "template_version": template_version,
+        "fields": base_fields,
+        "confidence": base_confidence,
+        "nrc_digits": (
+            {"township": "12", "serial": "123456"}
+            if provisional
+            else {"township": None, "serial": None}
+        ),
         "warnings": [],
         "image": {
             "original_size": [1000, 1414],

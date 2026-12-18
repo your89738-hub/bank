@@ -1,50 +1,16 @@
-import { formatDate, formatKyat } from '../format'
-import type { ExtractedFieldValues, Extraction } from '../types'
+import {
+  FIELD_GROUPS,
+  FIELD_LABELS,
+  LOW_CONFIDENCE_THRESHOLD,
+  displayFieldValue,
+  missingHint,
+  type FieldKey,
+} from '../fields'
+import type { Extraction } from '../types'
 
-export const FIELD_ORDER: Array<keyof ExtractedFieldValues> = [
-  'full_name',
-  'nrc_number',
-  'date_of_birth',
-  'phone_number',
-  'address',
-  'branch',
-  'account_type',
-  'initial_deposit',
-]
-
-export const FIELD_LABELS: Record<keyof ExtractedFieldValues, string> = {
-  full_name: 'Full name',
-  nrc_number: 'NRC number',
-  date_of_birth: 'Date of birth',
-  phone_number: 'Phone number',
-  address: 'Address',
-  branch: 'Branch',
-  account_type: 'Account type',
-  initial_deposit: 'Initial deposit',
-}
-
-function missingHint(field: keyof ExtractedFieldValues): string {
-  if (field === 'full_name' || field === 'address') {
-    return 'Entered at verification'
-  }
-  if (field === 'nrc_number') {
-    return 'Letters entered at verification'
-  }
-  return 'Not recognised'
-}
-
-function fieldText(extraction: Extraction, field: keyof ExtractedFieldValues): string | null {
-  const value = extraction.fields[field]
-  if (value === null || value === undefined) {
-    return null
-  }
-  if (field === 'initial_deposit') {
-    return formatKyat(Number(value))
-  }
-  if (field === 'date_of_birth') {
-    return formatDate(String(value))
-  }
-  return String(value)
+function fieldText(extraction: Extraction, field: FieldKey): string | null {
+  const value = displayFieldValue(field, extraction.fields[field])
+  return value === '' ? null : value
 }
 
 export function confidenceText(value: number | null | undefined): string | null {
@@ -52,11 +18,11 @@ export function confidenceText(value: number | null | undefined): string | null 
 }
 
 /** Values read below this confidence are highlighted for human checking (D46). */
-export const LOW_CONFIDENCE_THRESHOLD = 0.75
+export { LOW_CONFIDENCE_THRESHOLD }
 
 export function isLowConfidence(
   extraction: Extraction | null | undefined,
-  field: keyof ExtractedFieldValues,
+  field: FieldKey,
 ): boolean {
   if (!extraction) {
     return false
@@ -98,44 +64,46 @@ export function ExtractionDraft({ extraction }: { extraction: Extraction }) {
         </span>
       </div>
 
-      <div className="extraction-fields">
-        {FIELD_ORDER.map((field) => {
-          const text = fieldText(extraction, field)
-          const confidence = confidenceText(extraction.confidence[field])
-          const low = isLowConfidence(extraction, field)
-          const badgeClass = `confidence-badge${low ? ' low' : ''}`
-          const nrcDigits =
-            field === 'nrc_number' && text === null && hasNrcDigits
-              ? `Digits read: ${extraction.nrc_digits.township ?? '—'} / ${extraction.nrc_digits.serial ?? '—'}`
-              : null
-          return (
-            <div
-              className={`extraction-field${low ? ' low-confidence' : ''}`}
-              key={field}
-            >
-              <span className="extraction-field-label">{FIELD_LABELS[field]}</span>
-              <div className="extraction-field-value">
-                {text !== null ? (
-                  <strong>{text}</strong>
-                ) : (
-                  <span className="extraction-missing">{missingHint(field)}</span>
-                )}
-                {text !== null && confidence && (
-                  <span className={badgeClass} title={confidenceTitle(low)}>
-                    {confidence}
-                  </span>
-                )}
-                {nrcDigits && <span className="extraction-hint">{nrcDigits}</span>}
-                {nrcDigits && confidence && (
-                  <span className={badgeClass} title={confidenceTitle(low)}>
-                    {confidence}
-                  </span>
-                )}
-              </div>
-            </div>
-          )
-        })}
-      </div>
+      {FIELD_GROUPS.map((group) => (
+        <section className="extraction-group" key={group.id}>
+          <h4 className="extraction-group-title">{group.title}</h4>
+          <div className="extraction-fields">
+            {group.fields.map((field) => {
+              const text = fieldText(extraction, field)
+              const confidence = confidenceText(extraction.confidence[field])
+              const low = isLowConfidence(extraction, field)
+              const badge = `confidence-badge${low ? ' low' : ''}`
+              const nrcDigits =
+                field === 'nrc_number' && text === null && hasNrcDigits
+                  ? `Digits read: ${extraction.nrc_digits.township ?? '—'} / ${extraction.nrc_digits.serial ?? '—'}`
+                  : null
+              return (
+                <div
+                  className={`extraction-field${low ? ' low-confidence' : ''}`}
+                  key={field}
+                >
+                  <span className="extraction-field-label">{FIELD_LABELS[field]}</span>
+                  <div className="extraction-field-value">
+                    {text !== null ? (
+                      <strong>{text}</strong>
+                    ) : (
+                      <span className="extraction-missing">
+                        {missingHint(field, extraction.template_version)}
+                      </span>
+                    )}
+                    {confidence && (text !== null || nrcDigits) && (
+                      <span className={badge} title={confidenceTitle(low)}>
+                        {confidence}
+                      </span>
+                    )}
+                    {nrcDigits && <span className="extraction-hint">{nrcDigits}</span>}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      ))}
 
       {extraction.validation.issues.length > 0 && (
         <ul className="extraction-issues">
@@ -145,7 +113,7 @@ export function ExtractionDraft({ extraction }: { extraction: Extraction }) {
               <span>
                 <strong>
                   {issue.field
-                    ? (FIELD_LABELS[issue.field as keyof ExtractedFieldValues] ?? issue.field)
+                    ? (FIELD_LABELS[issue.field as FieldKey] ?? issue.field)
                     : 'Form'}
                   :
                 </strong>{' '}

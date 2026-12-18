@@ -42,8 +42,9 @@ parsing and the sanitised top-level error boundary. The repository-wide runner i
 
 1. Copy `selectors.example.json` to `selectors.json` (git-ignored) and replace the URLs,
    selectors and field actions with the real banking software values. `fields` must cover
-   all eight customer fields; `action` is `fill`, `select` or `check`. Optional
-   `date_format` is `iso` or `dmy`.
+   the seven required customer fields; `initial_deposit` is optional and only filled when
+   the approved record contains one (D48). `action` is `fill`, `select` or `check`.
+   Optional `date_format` is `iso` or `dmy`.
 2. Install the worker dependencies in a separate virtualenv (the backend does not need
    Playwright): `pip install -r rpa/requirements.txt` and `playwright install chromium`.
 3. Export credentials in the worker environment and run from `backend/` so `.env` is

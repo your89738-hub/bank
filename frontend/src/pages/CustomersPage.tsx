@@ -171,7 +171,9 @@ export function CustomersPage({ user }: CustomersPageProps) {
                     </td>
                     <td>{row.branch}</td>
                     <td>{row.account_type}</td>
-                    <td className="nowrap">{formatKyat(row.initial_deposit)}</td>
+                    <td className="nowrap">
+                      {row.initial_deposit === null ? '—' : formatKyat(row.initial_deposit)}
+                    </td>
                     <td>
                       <StatusPill status={row.status} />
                     </td>

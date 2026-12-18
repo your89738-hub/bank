@@ -1362,6 +1362,19 @@ a {
   gap: 14px 22px;
 }
 
+.detail-group + .detail-group {
+  margin-top: 18px;
+}
+
+.detail-group-title {
+  margin: 0 0 10px;
+  color: #4d6486;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .detail-field {
   display: grid;
   gap: 3px;
@@ -1734,6 +1747,20 @@ a {
   font-size: 12.5px;
 }
 
+.extraction-group + .extraction-group {
+  display: grid;
+  gap: 6px;
+}
+
+.extraction-group-title {
+  margin: 0 0 6px;
+  color: #4d6486;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .extraction-fields {
   display: grid;
   gap: 0;
@@ -1865,6 +1892,21 @@ a {
   gap: 10px;
 }
 
+.verify-group {
+  min-width: 0;
+}
+
+.verify-group-title {
+  margin: 0 0 7px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #edf2f8;
+  color: #4d6486;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .verify-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1877,8 +1919,15 @@ a {
   min-width: 0;
 }
 
-.verify-field:nth-child(5) {
+.verify-field.verify-wide {
   grid-column: 1 / -1;
+}
+
+.verify-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .verify-field label,
@@ -2038,7 +2087,7 @@ a {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .verify-field:nth-child(5) {
+  .verify-field.verify-wide {
     grid-column: auto;
   }
 

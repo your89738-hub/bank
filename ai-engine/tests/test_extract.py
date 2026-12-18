@@ -9,8 +9,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from pipeline.digits import DigitClassifier
-from pipeline.extract import ENGINE_VERSION, FIELD_ORDER, extract_form
-from pipeline.template import load_template
+from pipeline.extract import ENGINE_VERSION, FIELD_ORDER
+from pipeline.extract import extract_form as engine_extract_form
+from pipeline.template import PROVISIONAL_TEMPLATE_PATH, load_template
 from tools.synthetic_form import (
     _load_font,
     _paste_glyph,
@@ -19,7 +20,16 @@ from tools.synthetic_form import (
     render_scan,
 )
 
-TEMPLATE = load_template()
+TEMPLATE = load_template(PROVISIONAL_TEMPLATE_PATH)
+
+
+def extract_form(source, *, template=None, classifier=None):
+    """Legacy extract tests exercise the explicit provisional layout (D48)."""
+    return engine_extract_form(
+        source,
+        template=template or TEMPLATE,
+        classifier=classifier,
+    )
 
 SAMPLE_VALUES = {
     "nrc_township": "12",
@@ -347,3 +357,96 @@ def test_extract_withholds_values_when_page_frame_is_missing() -> None:
         assert result.fields[field] is None
         assert result.confidence[field] is None
     assert result.nrc_digits == {"township": None, "serial": None}
+
+
+V2_MACHINE_VALUES = {
+    "date_of_birth": "1990-04-12",
+    "form_date": "2026-12-17",
+    "minor_date_of_birth": "2015-02-03",
+    "currency": "FCY",
+    "account_type": "Call",
+    "account_type_2": "Savings",
+    "account_type_3": "Current",
+    "gender": "Female",
+    "marital_status": "Married",
+    "nationality": "Other",
+    "education": "Graduate",
+    "occupation": "Self-employed",
+    "source_of_income": "Commission",
+    "estimated_annual_income": "5-10 Mil",
+}
+
+
+def test_extract_v2_blank_real_reference_has_no_values_or_warnings() -> None:
+    template = load_template()
+    result = engine_extract_form(template.reference_image, template=template)
+
+    assert result.template_version == "v2-mcb-2026"
+    assert result.image["page"]["method"] == "quad"
+    assert result.image["page"]["orientation_correlation"] > 0.99
+    assert result.warnings == []
+    assert set(result.fields) == set(FIELD_ORDER)
+    assert set(result.confidence) == set(FIELD_ORDER)
+    for name in FIELD_ORDER:
+        assert result.fields[name] is None, name
+        assert result.confidence[name] is None, name
+    assert result.nrc_digits == {"township": None, "serial": None}
+    assert len(result.field_boxes) == 43
+    assert result.evidence["full_name"]["kind"] == "manual"
+    # Date-cells ROIs are inset away from the printed box borders/placeholders.
+    for name in ("date_of_birth", "form_date", "minor_date_of_birth"):
+        field = template.field(name)
+        assert all(cell.width == 16 and cell.height == 16 for cell in field.cells)
+        assert result.evidence[name]["raw_digits"] is None
+
+
+def test_extract_v2_synthetic_machine_fields_and_checkboxes() -> None:
+    template = load_template()
+    values = dict(
+        V2_MACHINE_VALUES,
+        full_name="Aung Aung",
+        phone_number="09123456789",
+        nrc_number="12/ABC(N)123456",
+    )
+    result = engine_extract_form(
+        render_scan(values, seed=7, template=template),
+        template=template,
+    )
+
+    assert result.template_version == "v2-mcb-2026"
+    for name, expected in V2_MACHINE_VALUES.items():
+        assert result.fields[name] == expected, name
+        assert result.confidence[name] is not None, name
+    # Manual fields, phone and optional deposit are never machine-read on v2.
+    for name in (
+        "full_name",
+        "nrc_number",
+        "phone_number",
+        "initial_deposit",
+        "address",
+        "email",
+    ):
+        assert result.fields[name] is None, name
+        assert result.confidence[name] is None, name
+    assert result.nrc_digits == {"township": None, "serial": None}
+    assert result.evidence["date_of_birth"]["raw_digits"] == "12041990"
+    assert result.evidence["form_date"]["raw_digits"] == "17122026"
+    assert result.evidence["minor_date_of_birth"]["raw_digits"] == "03022015"
+    assert set(result.warnings) <= {"digit_low_confidence:date_of_birth"}
+    assert result.image["page"]["method"] == "quad"
+
+
+def test_extract_v2_reports_invalid_date_generically() -> None:
+    template = load_template()
+    result = engine_extract_form(
+        render_scan({"date_of_birth": "31-02-2000"}, seed=9, template=template),
+        template=template,
+    )
+
+    assert result.fields["date_of_birth"] is None
+    assert result.confidence["date_of_birth"] is None
+    assert result.evidence["date_of_birth"]["raw_digits"] == "31022000"
+    assert "date_of_birth_invalid" in result.warnings
+    # Other v2 fields are untouched/empty.
+    assert result.fields["form_date"] is None
+    assert result.fields["account_type"] is None

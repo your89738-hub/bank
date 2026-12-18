@@ -13,7 +13,7 @@ from pipeline.digits import (
     read_digit_field,
 )
 from pipeline.segmentation import extract_ink_mask
-from pipeline.template import Box, load_template
+from pipeline.template import PROVISIONAL_TEMPLATE_PATH, Box, load_template
 from tools.synthetic_form import (
     _load_font,
     _paste_glyph,
@@ -21,7 +21,7 @@ from tools.synthetic_form import (
     render_form,
 )
 
-TEMPLATE = load_template()
+TEMPLATE = load_template(PROVISIONAL_TEMPLATE_PATH)
 
 
 @pytest.fixture(scope="module")

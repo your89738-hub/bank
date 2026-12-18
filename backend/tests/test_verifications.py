@@ -31,6 +31,33 @@ PLAIN = {
     "branch": Branch.MEIKTILA.value,
     "account_type": AccountType.SAVINGS.value,
     "initial_deposit": 50000,
+    "form_date": "2026-12-17",
+    "product_name": "Savings Plus",
+    "father_name": "U Ba",
+    "email": "aung@example.com",
+    "passport_number": "P1234567",
+    "passport_expiry_place": "Yangon",
+    "visa_expiry_date": "2027-01-01",
+    "permanent_address": "No. 1, Yangon",
+    "sector": "Retail",
+    "company_name": "Example Co",
+    "designation": "Clerk",
+    "minor_name": "Ma Hla",
+    "minor_nrc": "14/XYZ(N)654321",
+    "minor_date_of_birth": "2015-02-03",
+    "minor_relationship": "Daughter",
+    "nominee_name": "Daw Hla",
+    "nominee_account_number": "1234567890",
+    "nominee_nrc": "12/ABC(N)111222",
+    "nominee_mobile": "09123456789",
+    "nominee_address": "No. 2, Meiktila",
+    "nominee_relationship": "Spouse",
+    "introducer_name": "U Kyaw",
+    "introducer_nrc": "12/ABC(N)333444",
+    "introducer_account_number": "0987654321",
+    "introducer_2_name": "U Zaw",
+    "introducer_2_nrc": "12/ABC(N)555666",
+    "introducer_2_account_number": "1122334455",
 }
 
 
@@ -49,7 +76,10 @@ def test_sensitive_customer_fields_are_encrypted_before_insert() -> None:
     assert decrypt_customer_fields(encrypted) == PLAIN
     for field in ENCRYPTED_FIELDS:
         assert is_encrypted(encrypted[field])
-        assert encrypted[field] != PLAIN[field]
+    assert encrypted["full_name"] != PLAIN["full_name"]
+    assert encrypted["nrc_number"] != PLAIN["nrc_number"]
+    assert encrypted["email"] != PLAIN["email"]
+    assert encrypted["nominee_nrc"] != PLAIN["nominee_nrc"]
     for plaintext in ("Aung Aung", "12/ABC(N)123456", "1990-05-04", "09771234567", "No. 12"):
         assert plaintext not in str(encrypted)
 

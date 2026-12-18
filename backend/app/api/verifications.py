@@ -1,10 +1,11 @@
 """Human verification and approval endpoint (A§5 steps 8-9, D12, D16).
 
 `POST /api/forms/{form_id}/verification` takes the uploader's decision. Approval requires
-all eight validated fields and creates the encrypted customer record; rejection creates
-no customer. An administrator may see the form but gets 403 here, because the user - not
-the admin - verifies their own records (D12). Success is audited as `approve`/`reject`
-with non-PII detail; in-route failures are audited as a failed `verify`.
+the required fields of the 45-field M CB contract (D48) and creates the encrypted customer
+record; rejection creates no customer. An administrator may see the form but gets 403
+here, because the user - not the admin - verifies their own records (D12). Success is
+audited as `approve`/`reject` with non-PII detail; in-route failures are audited as a
+failed `verify`.
 """
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ class VerificationRequest(BaseModel):
     @model_validator(mode="after")
     def _require_fields_for_approval(self) -> VerificationRequest:
         if self.decision == "approve" and self.fields is None:
-            raise ValueError("All eight fields are required to approve a form")
+            raise ValueError("Required customer fields are missing for approval")
         return self
 
 

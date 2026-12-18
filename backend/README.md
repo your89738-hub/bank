@@ -11,7 +11,8 @@ RPA dispatch. Field extraction itself belongs to `../ai-engine/`.
 
 - `app/core/db.py` — async client for FastAPI, sync client for Celery.
 - `app/core/schema.py` — the ten §6 collections and their indexes.
-- `app/models/` — document shapes; `CustomerFields` is exactly the eight §6.1 fields (D10).
+- `app/models/` — document shapes; `CustomerFields` is exactly the 45 M CB fields
+  (D10, extended by D48).
 - `GET /health/db` — readiness probe; returns 503 and an error *type*, never the URI.
 
 Authentication is Phase 3. Field-level encryption of customer data ships in Phase 3,
@@ -85,14 +86,14 @@ and the optional `storage` extra (`boto3`) is installed.
 The endpoints run synchronously because the §7 stack has no Celery/Redis worker. The
 service reads the stored scan, calls the local engine in `../ai-engine/` (override with
 `OPENFLOW_AI_ENGINE_DIR`), records the `preprocess`, `extract` and `validate` stages in
-`processing_status`, validates the eight D10 fields and cross-field rules, and stores
+`processing_status`, validates the 45 M CB fields (D48) and cross-field rules, and stores
 the draft in `extracted_data` (unique per form and attempt; re-runs append). The source
 uploader's branch is always assembled into the draft (D13). Drafts never approve a
-customer or trigger RPA — human verification is Phase 8. Sensitive draft fields
-(`nrc_number`, `phone_number`, `address`, NRC digit groups) are encrypted at rest with
-the field-bound cipher; engine evidence is never stored or audited, and the `extract`
-audit entry carries only non-PII detail. Error mapping: decode/input 422, engine
-unavailable 503, contract/persistence failure 500, unknown or out-of-scope form 404.
+customer or trigger RPA — human verification is Phase 8. PII/string draft fields and NRC
+digit groups are encrypted at rest with the field-bound cipher; engine evidence is never
+stored or audited, and the `extract` audit entry carries only non-PII detail. Error
+mapping: decode/input 422, engine unavailable 503, contract/persistence failure 500,
+unknown or out-of-scope form 404.
 D46 adds validation trust rules: `page_frame_not_detected`,
 `page_orientation_suspect` and `page_orientation_unverified` become form-level errors,
 `digit_low_confidence:<field>` maps to a `low_confidence_read` warning, and any present
@@ -103,18 +104,19 @@ machine field (or NRC digit groups) with confidence below 0.75 also gets
 
 | Method | Path | Who | Purpose |
 |--------|------|-----|---------|
-| `POST` | `/api/forms/{form_id}/verification` | uploader only | approve (all eight fields) or reject; returns the updated form, log and created customer |
+| `POST` | `/api/forms/{form_id}/verification` | uploader only | approve (required fields present, optional fields allowed blank) or reject; returns the updated form, log and created customer |
 
 Only the uploader can verify their own upload; an administrator sees the form but gets
-403, and another General User gets 404 (D12). Approval validates the eight D10 fields,
-compares them field by field with the latest extraction attempt, encrypts and inserts the
-`customers` record (D32/D34), moves the form to `approved`, records the changes in
-`verification_logs` and marks `verify`/`save` done. Rejection moves the form to `rejected`
-and creates no customer. Sensitive change values in the log are encrypted too. A form can
-be settled only once (`uq_form_id` on live customers); repeats return 409, and extraction
-returns 409 after verification. Success is audited as `approve`/`reject` with non-PII
-detail; in-route failures write a failed `verify`. RPA is not triggered — that is Phase 9.
-After pulling Phase 8, run `init-db.py` once to create the new `uq_form_id` index.
+403, and another General User gets 404 (D12). Approval validates the 45-field M CB
+`CustomerFields` shape (D48), compares them field by field with the latest extraction
+attempt, encrypts and inserts the `customers` record (D32/D34), moves the form to
+`approved`, records the changes in `verification_logs` and marks `verify`/`save` done.
+Rejection moves the form to `rejected` and creates no customer. PII change values in the
+log are encrypted too. A form can be settled only once (`uq_form_id` on live customers);
+repeats return 409, and extraction returns 409 after verification. Success is audited as
+`approve`/`reject` with non-PII detail; in-route failures write a failed `verify`. RPA is
+not triggered — that is Phase 9. After pulling Phase 8, run `init-db.py` once to create
+the new `uq_form_id` index.
 
 **Phase 9** — RPA banking-software integration (D42):
 

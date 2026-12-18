@@ -1,4 +1,4 @@
-"""Checkbox reading for the fixed-vocabulary account-type field (D18)."""
+"""Checkbox reading for fixed-vocabulary template groups (D18, D48)."""
 
 from __future__ import annotations
 

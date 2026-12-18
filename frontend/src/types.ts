@@ -2,7 +2,23 @@
 
 export type Role = 'admin' | 'user'
 export type Branch = 'Meiktila' | 'Mandalay' | 'Yangon' | 'Naypyidaw'
-export type AccountType = 'Savings' | 'Current'
+export type AccountType = 'Savings' | 'Current' | 'Call'
+export type Currency = 'MMK' | 'FCY'
+export type Gender = 'Male' | 'Female'
+export type MaritalStatus = 'Single' | 'Married' | 'Other'
+export type Nationality = 'Myanmar' | 'Other'
+export type Education = 'Undergraduate' | 'Graduate' | 'Post Graduate' | 'Other'
+export type Occupation =
+  | 'Employed'
+  | 'Self-employed'
+  | 'Student'
+  | 'Business Person'
+  | 'Retired'
+  | 'Government Service'
+  | 'Dependent/Housewife'
+  | 'Other'
+export type SourceOfIncome = 'Salary' | 'Commission' | 'Sale of Asset' | 'Investment' | 'Other'
+export type EstimatedAnnualIncome = '<1 Mil' | '1-5 Mil' | '5-10 Mil' | '10-25 Mil' | '> 25 Mil'
 export type RecordStatus = 'draft' | 'approved' | 'rejected'
 export type AuditAction =
   | 'login'
@@ -40,7 +56,44 @@ export type Customer = {
   address: string
   branch: Branch
   account_type: AccountType
-  initial_deposit: number
+  initial_deposit: number | null
+  form_date: string | null
+  currency: Currency | null
+  product_name: string | null
+  account_type_2: AccountType | null
+  account_type_3: AccountType | null
+  father_name: string | null
+  gender: Gender | null
+  marital_status: MaritalStatus | null
+  nationality: Nationality | null
+  email: string | null
+  passport_number: string | null
+  passport_expiry_place: string | null
+  visa_expiry_date: string | null
+  education: Education | null
+  permanent_address: string | null
+  occupation: Occupation | null
+  sector: string | null
+  company_name: string | null
+  designation: string | null
+  source_of_income: SourceOfIncome | null
+  estimated_annual_income: EstimatedAnnualIncome | null
+  minor_name: string | null
+  minor_nrc: string | null
+  minor_date_of_birth: string | null
+  minor_relationship: string | null
+  nominee_name: string | null
+  nominee_account_number: string | null
+  nominee_nrc: string | null
+  nominee_mobile: string | null
+  nominee_address: string | null
+  nominee_relationship: string | null
+  introducer_name: string | null
+  introducer_nrc: string | null
+  introducer_account_number: string | null
+  introducer_2_name: string | null
+  introducer_2_nrc: string | null
+  introducer_2_account_number: string | null
   status: RecordStatus
   created_by: string
   created_at: string
@@ -72,6 +125,43 @@ export type ExtractedFieldValues = {
   branch: Branch | null
   account_type: AccountType | null
   initial_deposit: number | null
+  form_date: string | null
+  currency: Currency | null
+  product_name: string | null
+  account_type_2: AccountType | null
+  account_type_3: AccountType | null
+  father_name: string | null
+  gender: Gender | null
+  marital_status: MaritalStatus | null
+  nationality: Nationality | null
+  email: string | null
+  passport_number: string | null
+  passport_expiry_place: string | null
+  visa_expiry_date: string | null
+  education: Education | null
+  permanent_address: string | null
+  occupation: Occupation | null
+  sector: string | null
+  company_name: string | null
+  designation: string | null
+  source_of_income: SourceOfIncome | null
+  estimated_annual_income: EstimatedAnnualIncome | null
+  minor_name: string | null
+  minor_nrc: string | null
+  minor_date_of_birth: string | null
+  minor_relationship: string | null
+  nominee_name: string | null
+  nominee_account_number: string | null
+  nominee_nrc: string | null
+  nominee_mobile: string | null
+  nominee_address: string | null
+  nominee_relationship: string | null
+  introducer_name: string | null
+  introducer_nrc: string | null
+  introducer_account_number: string | null
+  introducer_2_name: string | null
+  introducer_2_nrc: string | null
+  introducer_2_account_number: string | null
 }
 
 export type ExtractionConfidence = Record<keyof ExtractedFieldValues, number | null>
@@ -119,7 +209,44 @@ export type VerificationFields = {
   address: string
   branch: Branch
   account_type: AccountType
-  initial_deposit: number
+  initial_deposit: number | null
+  form_date: string | null
+  currency: Currency | null
+  product_name: string | null
+  account_type_2: AccountType | null
+  account_type_3: AccountType | null
+  father_name: string | null
+  gender: Gender | null
+  marital_status: MaritalStatus | null
+  nationality: Nationality | null
+  email: string | null
+  passport_number: string | null
+  passport_expiry_place: string | null
+  visa_expiry_date: string | null
+  education: Education | null
+  permanent_address: string | null
+  occupation: Occupation | null
+  sector: string | null
+  company_name: string | null
+  designation: string | null
+  source_of_income: SourceOfIncome | null
+  estimated_annual_income: EstimatedAnnualIncome | null
+  minor_name: string | null
+  minor_nrc: string | null
+  minor_date_of_birth: string | null
+  minor_relationship: string | null
+  nominee_name: string | null
+  nominee_account_number: string | null
+  nominee_nrc: string | null
+  nominee_mobile: string | null
+  nominee_address: string | null
+  nominee_relationship: string | null
+  introducer_name: string | null
+  introducer_nrc: string | null
+  introducer_account_number: string | null
+  introducer_2_name: string | null
+  introducer_2_nrc: string | null
+  introducer_2_account_number: string | null
 }
 
 export type FieldChange = {

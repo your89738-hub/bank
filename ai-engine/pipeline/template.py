@@ -1,8 +1,11 @@
-"""Loader and validator for the single form template (D27).
+"""Loader and validator for the single form template (D27, D48).
 
 The template JSON is the source of truth for the canonical page size and every field
 box. The engine never hard-codes coordinates; calibrating the provisional layout to the
 bank's real printed form only means shipping a new template file and version string.
+
+`template_mcb_v2.json` (the real M CB form pages, D48) is the default template;
+`template_v1.json` remains the provisional layout for legacy synthetic fixtures.
 """
 
 from __future__ import annotations
@@ -14,7 +17,13 @@ from typing import Any
 
 from PIL import Image
 
-DEFAULT_TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "models" / "template_v1.json"
+PROVISIONAL_TEMPLATE_PATH = (
+    Path(__file__).resolve().parent.parent / "models" / "template_v1.json"
+)
+DEFAULT_TEMPLATE_PATH = (
+    Path(__file__).resolve().parent.parent / "models" / "template_mcb_v2.json"
+)
+PROVISIONAL_TEMPLATE_VERSION = "v1-provisional"
 
 ALLOWED_FIELD_KINDS = {
     "manual",

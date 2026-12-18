@@ -15,6 +15,62 @@ class Branch(StrEnum):
 class AccountType(StrEnum):
     SAVINGS = "Savings"
     CURRENT = "Current"
+    CALL = "Call"
+
+
+class Currency(StrEnum):
+    MMK = "MMK"
+    FCY = "FCY"
+
+
+class Gender(StrEnum):
+    MALE = "Male"
+    FEMALE = "Female"
+
+
+class MaritalStatus(StrEnum):
+    SINGLE = "Single"
+    MARRIED = "Married"
+    OTHER = "Other"
+
+
+class Nationality(StrEnum):
+    MYANMAR = "Myanmar"
+    OTHER = "Other"
+
+
+class Education(StrEnum):
+    UNDERGRADUATE = "Undergraduate"
+    GRADUATE = "Graduate"
+    POST_GRADUATE = "Post Graduate"
+    OTHER = "Other"
+
+
+class Occupation(StrEnum):
+    EMPLOYED = "Employed"
+    SELF_EMPLOYED = "Self-employed"
+    STUDENT = "Student"
+    BUSINESS_PERSON = "Business Person"
+    RETIRED = "Retired"
+    GOVERNMENT_SERVICE = "Government Service"
+    DEPENDENT_HOUSEWIFE = "Dependent/Housewife"
+    OTHER = "Other"
+
+
+class SourceOfIncome(StrEnum):
+    SALARY = "Salary"
+    COMMISSION = "Commission"
+    SALE_OF_ASSET = "Sale of Asset"
+    INVESTMENT = "Investment"
+    OTHER = "Other"
+
+
+class EstimatedAnnualIncome(StrEnum):
+    LT_1_MIL = "<1 Mil"
+    FROM_1_TO_5_MIL = "1-5 Mil"
+    FROM_5_TO_10_MIL = "5-10 Mil"
+    FROM_10_TO_25_MIL = "10-25 Mil"
+    GT_25_MIL = "> 25 Mil"
 
 
 class UserRole(StrEnum):

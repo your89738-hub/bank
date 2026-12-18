@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
+# Core fields every portal profile must map. `initial_deposit` is optional because
+# the real M CB printed form has no deposit field (D48).
 REQUIRED_FIELDS = (
     "full_name",
     "nrc_number",
@@ -25,8 +27,9 @@ REQUIRED_FIELDS = (
     "address",
     "branch",
     "account_type",
-    "initial_deposit",
 )
+OPTIONAL_FIELDS = ("initial_deposit",)
+SUPPORTED_FIELDS = REQUIRED_FIELDS + OPTIONAL_FIELDS
 FIELD_ACTIONS = {"fill", "select", "check"}
 
 
@@ -91,7 +94,7 @@ class SelectorProfile:
             raise PortalConfigError("fields must be an object")
         fields: dict[str, FieldSpec] = {}
         for name, spec in raw_fields.items():
-            if name not in REQUIRED_FIELDS:
+            if name not in SUPPORTED_FIELDS:
                 raise PortalConfigError(f"unknown field selector: {name}")
             if not isinstance(spec, dict):
                 raise PortalConfigError(f"field selector for {name} must be an object")
@@ -212,13 +215,21 @@ def load_portal_settings(profile_path: str | Path) -> PortalSettings:
 
 
 def field_values(customer: Any) -> dict[str, str]:
-    """Convert an approved customer record to the eight string values typed in."""
+    """Convert an approved customer record to portal field strings (D48).
+
+    Absent optional fields such as `initial_deposit` are omitted so the worker leaves
+    that portal control untouched when the real printed form did not provide it.
+    """
     values: dict[str, str] = {}
-    for name in REQUIRED_FIELDS:
-        value = getattr(customer, name)
-        if hasattr(value, "value"):  # StrEnum Branch / AccountType
+    for name in SUPPORTED_FIELDS:
+        value = getattr(customer, name, None)
+        if value is None:
+            if name in OPTIONAL_FIELDS:
+                continue
+            value = ""
+        elif hasattr(value, "value"):  # StrEnum Branch / AccountType
             value = value.value
-        values[name] = "" if value is None else str(value)
+        values[name] = str(value)
     return values
 
 
@@ -330,6 +341,8 @@ class PlaywrightBankPortal:
                 page.goto(profile.submit_url)
                 values = field_values(customer)
                 for name, spec in profile.fields.items():
+                    if name not in values:
+                        continue
                     value = _format_value(values[name], spec)
                     if spec.action == "fill":
                         page.fill(spec.selector, value)
@@ -348,7 +361,9 @@ class PlaywrightBankPortal:
 
 __all__ = [
     "FIELD_ACTIONS",
+    "OPTIONAL_FIELDS",
     "REQUIRED_FIELDS",
+    "SUPPORTED_FIELDS",
     "Credentials",
     "FieldSpec",
     "PlaywrightBankPortal",

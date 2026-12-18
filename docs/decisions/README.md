@@ -10,3 +10,4 @@ One-page records for decisions whose rationale is longer than a table row.
 | [`D45-security-hardening.md`](D45-security-hardening.md) | Pre-production security audit hardening (production readiness) |
 | [`D46-extraction-precision.md`](D46-extraction-precision.md) | Extraction precision and trust fail-safes (local engine, validation, UI) |
 | [`D47-quality-gates.md`](D47-quality-gates.md) | Quality gates, coverage and CI (repository-wide QA) |
+| [`D48-mcb-form-extension.md`](D48-mcb-form-extension.md) | M CB real form 45-field extension (pages 01 and 04) |

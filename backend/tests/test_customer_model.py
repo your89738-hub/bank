@@ -1,4 +1,4 @@
-"""Format-level validation of the eight §6.1 fields. No network, no database."""
+"""Format-level validation of the 45 §6.1 fields (D10, D48). No network, no database."""
 
 from datetime import date, timedelta
 
@@ -32,21 +32,46 @@ def test_valid_record_is_accepted() -> None:
     assert fields.initial_deposit == 50_000
 
 
-def test_exactly_eight_fields_are_stored() -> None:
-    assert set(CustomerFields.model_fields) == {
-        "full_name",
-        "nrc_number",
-        "date_of_birth",
-        "phone_number",
-        "address",
-        "branch",
-        "account_type",
-        "initial_deposit",
+def test_exactly_the_45_d48_fields_are_stored() -> None:
+    from app.models.fields import FIELD_ORDER
+
+    assert len(FIELD_ORDER) == 45
+    assert tuple(CustomerFields.model_fields) == FIELD_ORDER
+
+
+def test_optional_deposit_and_extended_fields_are_accepted() -> None:
+    payload = valid_payload() | {
+        "initial_deposit": None,
+        "form_date": TODAY,
+        "currency": "MMK",
+        "account_type_2": "Call",
+        "father_name": "U Ba",
+        "gender": "Male",
+        "marital_status": "Single",
+        "nationality": "Myanmar",
+        "education": "Graduate",
+        "occupation": "Employed",
+        "source_of_income": "Salary",
+        "estimated_annual_income": "1-5 Mil",
+        "email": "aung@example.com",
     }
+    fields = CustomerFields(**payload)
+
+    assert fields.initial_deposit is None
+    assert fields.account_type_2 is AccountType.CALL
+    assert fields.form_date == TODAY
+    assert fields.estimated_annual_income.value == "1-5 Mil"
+
+
+def test_invalid_extended_enum_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        CustomerFields(**(valid_payload() | {"occupation": "Freelancer"}))
+    with pytest.raises(ValidationError):
+        CustomerFields(**(valid_payload() | {"currency": "USD"}))
 
 
 def test_unknown_field_is_rejected() -> None:
-    payload = valid_payload() | {"email": "a@b.c"}
+    payload = valid_payload() | {"not_a_field": "value"}
 
     with pytest.raises(ValidationError):
         CustomerFields(**payload)

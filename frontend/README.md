@@ -11,10 +11,11 @@ the React implementation is built from scratch (D3).
 
 The admin dashboard is Phase 4. The user dashboard is its permission-reduced variant
 (D11). Phase 8 adds the step-8 verification screen inside the Uploads preview: the scan
-beside an editable eight-field form with confidence, issues, read-only branch and
-approve/reject actions (D16, D41). Fields read below 0.75 confidence (or flagged
-`low_confidence_read`) get an amber badge and row highlight so the operator checks them
-against the scan (D46).
+beside an editable grouped 45-field M CB form with confidence, issues, read-only branch
+and approve/reject actions (D16, D41, D48). Optional fields may be blank, fixed
+vocabularies use selects, and `phone_number` stays editable text. Fields read below 0.75
+confidence (or flagged `low_confidence_read`) get an amber badge and row highlight so the
+operator checks them against the scan (D46).
 
 ## Run
 
