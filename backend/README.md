@@ -98,7 +98,10 @@ D46 adds validation trust rules: `page_frame_not_detected`,
 `page_orientation_suspect` and `page_orientation_unverified` become form-level errors,
 `digit_low_confidence:<field>` maps to a `low_confidence_read` warning, and any present
 machine field (or NRC digit groups) with confidence below 0.75 also gets
-`low_confidence_read`; the UI highlights those fields for the operator.
+`low_confidence_read`; the UI highlights those fields for the operator. D49 keeps the
+same backend contract: `image.page.method = "feature_homography"` is accepted as page
+metadata, and because feature-aligned fields are capped below 0.75 they all receive the
+`low_confidence_read` warning for mandatory human verification.
 
 **Phase 8** — human verification and approval (D41):
 

@@ -9,6 +9,9 @@ Implements the local pipeline of §5 under three binding decisions:
 - **D28** — the accuracy threshold is measured in Phase 1.5, not guessed.
 - **D48** — the default template is the real M CB blank form (`v2-mcb-2026`) and the
   contract carries 45 fields; real-form accuracy is still unmeasured.
+- **D49** — real phone photos that defeat contour/orientation detection get a local
+  SIFT feature-homography fallback with a low-confidence cap; unverified alignment still
+  withholds values (D46).
 
 Phase 6 is delivered (D39). The engine is local-only and returns field values with
 per-field confidence plus evidence; it never writes to MongoDB and never calls RPA.
@@ -23,7 +26,9 @@ image bytes/path
   -> preprocess.py   decode PNG/JPEG/TIFF/WebP, EXIF orientation, locate page frame
                      (illumination-normalized Otsu + Canny contours, aspect-ranked),
                      match orientation against the template reference image,
-                     perspective-warp to the canonical template page
+                     perspective-warp to the canonical template page; when that
+                     path is unreliable, local SIFT feature-homography fallback
+                     against the same reference with geometry/correlation checks
   -> digits.py       illumination flattening, Otsu ink mask, grid-line/sliver/frame
                      filtering, MNIST-style normalisation, local NumPy MLP digit
                      classification with per-cell top-2 margin
@@ -35,7 +40,7 @@ image bytes/path
 | Module | Purpose |
 |--------|---------|
 | `pipeline/template.py` | loads and validates `models/template_mcb_v2.json` (default) or `models/template_v1.json` (provisional), plus each required `reference_image` |
-| `pipeline/preprocess.py` | image decode; shadow-tolerant page-frame detection; reference-image orientation matching; fallback warning `page_frame_not_detected` |
+| `pipeline/preprocess.py` | image decode; shadow-tolerant page-frame detection; reference-image orientation matching; local SIFT feature-homography fallback for real photos (D49); fallback warning `page_frame_not_detected` |
 | `pipeline/segmentation.py` | shared ink mask, border-line/sliver and hollow-frame filtering |
 | `pipeline/digits.py` | digit cell reading with confidence margin, MNIST-style canvas, `DigitClassifier` |
 | `pipeline/checkbox.py` | generic checkbox-group reading, ambiguous-mark detection |
@@ -69,6 +74,26 @@ image bytes/path
   borders/slivers; a large hollow component is discarded as a frame only when all four
   bbox corners contain component pixels, so a large handwritten `0` is preserved.
 
+### D49 real-photo feature alignment
+
+- **When it runs:** only after the primary D46 path emits an unreliable-page warning
+  (`page_frame_not_detected`, `page_orientation_suspect` or `page_orientation_unverified`)
+  and the template reference image is available. Flat scans and D46 rotations keep the
+  existing path and metadata.
+- **Local alignment:** OpenCV SIFT runs in-process (no external API). Input matching is
+  capped at 1400 px on the longest side with ≤5000 features, Lowe ratio test `0.75`,
+  RANSAC `5.0` px. Acceptance requires ≥24 good matches, ≥40 inliers, ≥25% inlier ratio,
+  an invertible finite homography, a convex projected page covering 0.15–3.0× image area
+  with ≥50% page / ≥15% image overlap, and ≥0.25 reference thumbnail correlation.
+- **Success metadata:** `image.page.method = "feature_homography"`, projected corners,
+  area ratio, `orientation_correlation`, and null `orientation_shift`/
+  `orientation_margin`. Alignment confidence is clamped to `0.55–0.74`; the `0.74` cap is
+  below the backend `0.75` low-confidence threshold, so every field from this path gets
+  the low-confidence warning/highlight for human verification.
+- **Failure is safe:** SIFT unavailable, unrelated image, weak/inconsistent geometry or
+  low correlation leaves the original D46 detection/warp/warning intact, so machine
+  values stay withheld. No new warning code or output field is added.
+
 
 ### Output contract
 
@@ -100,6 +125,8 @@ Warnings are explicit rather than silent and field-scoped where applicable:
 `<field>_invalid`, `<field>_incomplete`, `<field>_ambiguous`, `digit_gap:<field>`,
 `digit_count_below_minimum:<field>`, `digit_count_above_maximum:<field>`,
 `digit_count_out_of_range:<field>` and `digit_low_confidence:<field>`.
+A feature-aligned photo reports `image.page.method = "feature_homography"` with no page
+warning; its fields have confidence `< 0.75` so the backend adds `low_confidence_read`.
 
 ## Template
 

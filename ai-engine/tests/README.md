@@ -18,7 +18,9 @@ template and synthetic forms rendered by `tools/synthetic_form.py`:
   (missing/unreadable/wrong-size rejection)
 - `test_preprocess.py` — decoding (PNG/JPEG/TIFF/WebP, EXIF, alpha), page-frame warp,
   fallback warning, skew/noise robustness, shadow/vignette normalization, nested outer
-  frame preference, all four page orientations, missing-reference warning
+  frame preference, all four page orientations, missing-reference warning, D49 local
+  feature alignment for perspective/rotated/cropped synthetic photos and unrelated-image
+  rejection
 - `test_digits.py` — model artifact, digit segmentation, blank/noise/border handling,
   border-sliver removal, large hollow `0` retention
 - `test_checkbox.py` — blank/marked/both-marked/tiny-speck checkboxes, inset printed
@@ -26,9 +28,10 @@ template and synthetic forms rendered by `tools/synthetic_form.py`:
 - `test_extract.py` — full D10 field contract, warnings, formats, skew/JPEG, previously
   failing seeds, shadow/vignette, nested frame, all four orientations, internal digit
   gap suppression (phone/deposit/NRC), low-confidence stub classifier, orientation
-  suspect/unverified and missing page-frame value withholding
+  suspect/unverified and missing page-frame value withholding, D49 synthetic-photo
+  feature alignment with low-confidence cap
 - `test_evaluate.py` — manifest parsing, raw per-field accuracy report, CLI
 
-Synthetic forms verify the pipeline wiring and regression conditions (D46); they are
-**not** the bank's evaluation corpus. The real 200-form corpus measurement remains
+Synthetic forms verify the pipeline wiring and regression conditions (D46/D49); they
+are **not** the bank's evaluation corpus. The real 200-form corpus measurement remains
 pending until the anonymised forms and calibrated real template are supplied.

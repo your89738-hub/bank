@@ -94,7 +94,8 @@ These are intentionally outside the automated gates and must not be reported as 
 
 - **Real-form extraction accuracy** requires a calibrated template for the bank's
   printed form and the D20 200-form anonymised corpus; D28's threshold remains unset.
-  Current engine tests use synthetic forms only (D46). No real-form accuracy is claimed.
+  Current engine tests use synthetic forms only (D46, D49), and no real-form accuracy is
+  claimed.
 - **Burmese handwriting** is not machine-read (D18); human verification remains
   mandatory.
 - **Real-stack E2E** against MongoDB Atlas, Redis, MinIO, Nginx/TLS and the live bank

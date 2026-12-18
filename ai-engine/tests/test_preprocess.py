@@ -13,7 +13,7 @@ from pipeline.preprocess import (
     preprocess_image,
 )
 from pipeline.template import PROVISIONAL_TEMPLATE_PATH, load_template
-from tools.synthetic_form import render_blank, render_scan
+from tools.synthetic_form import render_blank, render_photo, render_scan
 
 TEMPLATE = load_template(PROVISIONAL_TEMPLATE_PATH)
 
@@ -186,3 +186,55 @@ def test_preprocess_v2_blank_reference_is_detected_and_oriented() -> None:
     assert detection["orientation_correlation"] > 0.99
     assert detection["orientation_margin"] > 0.9
     assert page.warnings == []
+
+
+V2_PHOTO_VALUES = {
+    "date_of_birth": "1990-04-12",
+    "form_date": "2026-12-17",
+    "currency": "FCY",
+    "account_type": "Call",
+    "gender": "Female",
+    "marital_status": "Married",
+    "nationality": "Other",
+    "education": "Graduate",
+    "occupation": "Self-employed",
+}
+
+
+def test_preprocess_feature_alignment_recovers_angled_and_cropped_photos() -> None:
+    template = load_template()
+    cases = (
+        ("perspective", {"rotate_deg": 0.0, "perspective": 0.55, "crop_ratio": 0.0}),
+        ("rotated_crop", {"rotate_deg": 90.0, "perspective": 0.35, "crop_ratio": 0.08}),
+    )
+    for index, (label, options) in enumerate(cases):
+        raw = render_photo(
+            V2_PHOTO_VALUES,
+            seed=41 + index,
+            template=template,
+            **options,
+        )
+        page = preprocess_image(raw, template)
+        detection = page.detection.as_dict()
+
+        assert detection["method"] == "feature_homography", label
+        assert page.warnings == [], label
+        assert page.canonical.shape == (template.height, template.width), label
+        assert 0.55 <= detection["confidence"] <= 0.74, label
+        assert detection["corners"] is not None, label
+        assert len(detection["corners"]) == 4, label
+        assert detection["orientation_shift"] is None, label
+        assert detection["orientation_correlation"] is not None, label
+        assert detection["orientation_correlation"] >= 0.25, label
+
+
+def test_preprocess_feature_alignment_rejects_unrelated_image() -> None:
+    template = load_template()
+    rng = np.random.default_rng(44)
+    noise = rng.integers(235, 256, size=(700, 560), dtype=np.uint8)
+    noise[300:350, 250:300] = 25
+    page = preprocess_image(_encode(Image.fromarray(noise, mode="L")), template)
+
+    assert page.detection.method != "feature_homography"
+    assert "page_frame_not_detected" in page.warnings
+    assert page.canonical.shape == (template.height, template.width)

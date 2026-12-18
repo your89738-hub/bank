@@ -456,6 +456,94 @@ def render_scan(
     return out.getvalue()
 
 
+def render_photo(
+    values: Mapping[str, Any] | None = None,
+    *,
+    seed: int = 0,
+    template: FormTemplate | None = None,
+    rotate_deg: float = 0.0,
+    perspective: float = 0.45,
+    crop_ratio: float = 0.0,
+    background: int = 42,
+    blur: float = 0.6,
+    noise: float = 4.0,
+    jpeg_quality: int | None = 88,
+) -> bytes:
+    """Render a synthetic phone-photo-like image (perspective, desk background, crop).
+
+    Test fixture only: simulates the conditions that break contour-based page-frame and
+    orientation matching (D46), so feature-homography fallback can be exercised locally
+    without real customer forms (D49). It is never imported by the runtime engine.
+    """
+    template = template or _default_template()
+    form = np.asarray(render_form(values, seed=seed, template=template), dtype=np.uint8)
+    height, width = form.shape
+    rng = np.random.default_rng(seed + 20_000)
+    canvas_w = round(width * 1.12)
+    canvas_h = round(height * 1.12)
+    canvas = np.full((canvas_h, canvas_w), float(background), dtype=np.float32)
+    canvas += rng.normal(0.0, 12.0, size=(canvas_h, canvas_w)).astype(np.float32)
+    for x in range(0, canvas_w, 43):
+        canvas[:, x : x + 2] -= 18.0
+    desk = np.clip(canvas, 0, 255).astype(np.uint8)
+
+    paper = np.full_like(form, 255)
+    paper[:height, :width] = form
+    dx = (canvas_w - width) / 2.0
+    dy = (canvas_h - height) / 2.0
+    src = np.float32([[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]])
+    dst = np.float32(
+        [
+            [dx, dy],
+            [canvas_w - dx, dy],
+            [canvas_w - dx, canvas_h - dy],
+            [dx, canvas_h - dy],
+        ]
+    )
+    dst += np.float32(
+        [
+            [perspective * 120, perspective * 60],
+            [-perspective * 80, perspective * 20],
+            [-perspective * 50, -perspective * 70],
+            [perspective * 90, -perspective * 40],
+        ]
+    )
+    matrix = cv2.getPerspectiveTransform(src, dst)
+    warped = cv2.warpPerspective(
+        paper, matrix, (canvas_w, canvas_h), flags=cv2.INTER_LINEAR, borderValue=255
+    )
+    mask = cv2.warpPerspective(
+        np.full((height, width), 255, dtype=np.uint8),
+        matrix,
+        (canvas_w, canvas_h),
+        flags=cv2.INTER_NEAREST,
+        borderValue=0,
+    )
+    photo = desk.copy()
+    photo[mask > 127] = warped[mask > 127]
+    if abs(rotate_deg) > 1e-6:
+        rotation = cv2.getRotationMatrix2D((canvas_w / 2.0, canvas_h / 2.0), rotate_deg, 1.0)
+        photo = cv2.warpAffine(
+            photo, rotation, (canvas_w, canvas_h), flags=cv2.INTER_LINEAR, borderValue=background
+        )
+    if crop_ratio > 0:
+        top = round(canvas_h * crop_ratio)
+        photo = photo[top:, :]
+    if blur > 0:
+        photo = cv2.GaussianBlur(photo, (0, 0), blur)
+    if noise > 0:
+        photo = np.clip(
+            photo.astype(np.float32) + rng.normal(0.0, noise, size=photo.shape), 0, 255
+        ).astype(np.uint8)
+    out = io.BytesIO()
+    image = Image.fromarray(photo, mode="L")
+    if jpeg_quality is not None:
+        image.save(out, format="JPEG", quality=jpeg_quality)
+    else:
+        image.save(out, format="PNG")
+    return out.getvalue()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)

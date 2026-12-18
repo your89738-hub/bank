@@ -5,19 +5,19 @@ forms, lets a human verify and correct them, stores approved records in MongoDB 
 and automates entry into authorised banking software.
 
 **The authoritative specification is [`ARCHITECTURE.md`](ARCHITECTURE.md).** Every change
-must match it, including the binding decisions D1–D47.
+must match it, including the binding decisions D1–D49.
 
 ## Status
 
 | Item | State |
 |------|-------|
-| Specification | v2.13 — decisions D1–D47 recorded |
+| Specification | v2.15 — decisions D1–D49 recorded |
 | Implementation | Phases 1–10 done (2026-12-14 … 2026-12-17) |
 | Database | MongoDB Atlas — database `openflow`, ten collections with indexes (D31) |
 | Auth | Argon2id + JWT, admin/user roles, audit trail (D33) |
 | Uploads | Raw-body image upload, local or S3/MinIO storage, per-owner dedupe, preview and soft delete (D38) |
-| Extraction | OpenCV page alignment with illumination-normalized detection and reference-image orientation matching, provisional single template with required reference image, local digit MLP with confidence margins, checkbox/vocabulary reading, D28 evaluation harness (D39, D46) |
-| Validation | Synchronous extraction endpoints, stage tracking, cross-field validation, encrypted drafts and scan-plus-draft Uploads preview; D46 warning mappings, gap/orientation fail-safes and low-confidence highlighting (D40, D46) |
+| Extraction | OpenCV page alignment with illumination-normalized detection and reference-image orientation matching, local SIFT feature-homography fallback for real photos with low-confidence cap (D49), single template with required reference image (45-field M CB `v2-mcb-2026` default per D48), local digit MLP with confidence margins, checkbox/vocabulary reading, D28 evaluation harness (D39, D46, D48) |
+| Validation | Synchronous extraction endpoints, stage tracking, cross-field validation, encrypted drafts and scan-plus-draft Uploads preview; D46 warning mappings, gap/orientation fail-safes and low-confidence highlighting, including all feature-aligned photo fields below 0.75 (D40, D46, D49) |
 | Verification | Owner-only approval/rejection, encrypted customer records, field-by-field change log, stage and audit tracking, editable scan-beside-fields screen (D41) |
 | RPA | Approved-record queue sync, separate Playwright worker with retry/backoff, owner-scoped logs and summary, `/rpa` page (D42) |
 | Reporting | Five administrator-only reports with Excel/PDF exports recorded in the audit trail (D43) |

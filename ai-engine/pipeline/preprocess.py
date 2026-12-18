@@ -27,6 +27,27 @@ MIN_ORIENTATION_MARGIN = 0.15
 # scanner-bed rectangle when both are visible (D46).
 ASPECT_PENALTY = 12.0
 
+# Local feature-homography fallback for real phone photos (D49). It runs only when
+# the primary quad/orientation path is unreliable, uses OpenCV SIFT locally (no
+# external service) and withholds values unless the homography is strongly supported
+# and geometrically plausible. Feature-derived confidence is capped below the 0.75
+# low-confidence threshold so every such read is visibly marked for human review.
+FEATURE_MAX_SIDE = 1400
+FEATURE_NFEATURES = 5000
+FEATURE_RATIO_TEST = 0.75
+FEATURE_RANSAC_THRESHOLD = 5.0
+MIN_FEATURE_GOOD_MATCHES = 24
+MIN_FEATURE_INLIERS = 40
+MIN_FEATURE_INLIER_RATIO = 0.25
+MIN_FEATURE_CORRELATION = 0.25
+MIN_FEATURE_AREA_RATIO = 0.15
+MAX_FEATURE_AREA_RATIO = 3.0
+MIN_FEATURE_OVERLAP_RATIO = 0.50
+MIN_FEATURE_OVERLAP_IMAGE_RATIO = 0.15
+MIN_FEATURE_ALIGNMENT_CONFIDENCE = 0.55
+MAX_FEATURE_ALIGNMENT_CONFIDENCE = 0.74
+FEATURE_INLIER_SATURATION = 100.0
+
 
 class ImageDecodeError(ValueError):
     """The supplied bytes/path are not a usable raster image."""
@@ -356,7 +377,7 @@ def _normalized_thumbnail(gray: np.ndarray) -> np.ndarray:
     return centered / (float(np.linalg.norm(centered)) + 1e-9)
 
 
-def _load_reference_thumbnail(template: FormTemplate) -> np.ndarray | None:
+def _load_reference_image(template: FormTemplate) -> np.ndarray | None:
     path = template.reference_image
     if path is None:
         return None
@@ -367,7 +388,7 @@ def _load_reference_thumbnail(template: FormTemplate) -> np.ndarray | None:
         return None
     if reference.shape != (template.height, template.width):
         return None
-    return _normalized_thumbnail(reference)
+    return np.ascontiguousarray(reference)
 
 
 def _warp(gray: np.ndarray, matrix: np.ndarray, template: FormTemplate) -> np.ndarray:
@@ -379,6 +400,188 @@ def _warp(gray: np.ndarray, matrix: np.ndarray, template: FormTemplate) -> np.nd
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=255,
     )
+
+
+def _project_corners(
+    matrix: np.ndarray, width: int, height: int
+) -> np.ndarray:
+    corners = np.float32(
+        [
+            [[0.0, 0.0]],
+            [[width - 1.0, 0.0]],
+            [[width - 1.0, height - 1.0]],
+            [[0.0, height - 1.0]],
+        ]
+    )
+    return cv2.perspectiveTransform(corners, matrix).reshape(4, 2)
+
+
+def _is_convex_quad(points: np.ndarray) -> bool:
+    pts = points.reshape(4, 2)
+    signs: list[bool] = []
+    for index in range(4):
+        a = pts[index]
+        b = pts[(index + 1) % 4]
+        c = pts[(index + 2) % 4]
+        cross = float(
+            (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+        )
+        if abs(cross) < 1e-6:
+            return False
+        signs.append(cross > 0)
+    return all(signs) or not any(signs)
+
+
+def _feature_geometry_is_plausible(
+    quad: np.ndarray, image_width: int, image_height: int
+) -> bool:
+    if not np.all(np.isfinite(quad)) or not _is_convex_quad(quad):
+        return False
+    image_area = float(image_width * image_height)
+    if image_area <= 0:
+        return False
+    quad_area = _polygon_area(quad.astype(np.float32))
+    if quad_area <= 0:
+        return False
+    area_ratio = quad_area / image_area
+    if not MIN_FEATURE_AREA_RATIO <= area_ratio <= MAX_FEATURE_AREA_RATIO:
+        return False
+    image_rect = np.float32(
+        [
+            [0.0, 0.0],
+            [image_width - 1.0, 0.0],
+            [image_width - 1.0, image_height - 1.0],
+            [0.0, image_height - 1.0],
+        ]
+    )
+    try:
+        overlap = float(
+            cv2.intersectConvexConvex(quad.astype(np.float32), image_rect)[0]
+        )
+    except cv2.error:
+        return False
+    return (
+        overlap >= MIN_FEATURE_OVERLAP_RATIO * quad_area
+        and overlap >= MIN_FEATURE_OVERLAP_IMAGE_RATIO * image_area
+    )
+
+
+def _feature_align(
+    gray: np.ndarray,
+    template: FormTemplate,
+    reference_image: np.ndarray,
+) -> tuple[PageDetection, np.ndarray, np.ndarray] | None:
+    """Align a photo to the canonical template using local SIFT features (D49)."""
+    sift_factory = getattr(cv2, "SIFT_create", None)
+    if sift_factory is None:
+        return None
+    height, width = gray.shape
+    scale = min(1.0, FEATURE_MAX_SIDE / max(height, width))
+    if scale < 1.0:
+        work_width = max(1, round(width * scale))
+        work_height = max(1, round(height * scale))
+        work = cv2.resize(
+            gray, (work_width, work_height), interpolation=cv2.INTER_AREA
+        )
+    else:
+        work = gray
+        work_width, work_height = width, height
+
+    try:
+        sift = sift_factory(nfeatures=FEATURE_NFEATURES)
+        ref_kp, ref_des = sift.detectAndCompute(reference_image, None)
+        kp, des = sift.detectAndCompute(work, None)
+    except (AttributeError, cv2.error):
+        return None
+    if (
+        ref_des is None
+        or des is None
+        or len(ref_kp) < 2
+        or len(kp) < 2
+        or len(ref_des) < 2
+        or len(des) < 2
+    ):
+        return None
+
+    matcher = cv2.BFMatcher(cv2.NORM_L2)
+    try:
+        knn = matcher.knnMatch(ref_des, des, k=2)
+    except cv2.error:
+        return None
+    good = [
+        pair[0]
+        for pair in knn
+        if len(pair) == 2 and pair[0].distance < FEATURE_RATIO_TEST * pair[1].distance
+    ]
+    if len(good) < MIN_FEATURE_GOOD_MATCHES:
+        return None
+    src = np.float32([ref_kp[match.queryIdx].pt for match in good]).reshape(-1, 1, 2)
+    dst = np.float32([kp[match.trainIdx].pt for match in good]).reshape(-1, 1, 2)
+    try:
+        homography, mask = cv2.findHomography(
+            src, dst, cv2.RANSAC, FEATURE_RANSAC_THRESHOLD
+        )
+    except cv2.error:
+        return None
+    if homography is None or mask is None:
+        return None
+    inliers = int(mask.ravel().sum())
+    if inliers < MIN_FEATURE_INLIERS:
+        return None
+    if inliers / len(good) < MIN_FEATURE_INLIER_RATIO:
+        return None
+    if not np.all(np.isfinite(homography)) or abs(float(np.linalg.det(homography))) < 1e-9:
+        return None
+    quad_work = _project_corners(homography, template.width, template.height)
+    if not _feature_geometry_is_plausible(quad_work, work_width, work_height):
+        return None
+
+    if scale < 1.0:
+        scale_x = width / float(work_width)
+        scale_y = height / float(work_height)
+        to_full = np.array(
+            [[scale_x, 0.0, 0.0], [0.0, scale_y, 0.0], [0.0, 0.0, 1.0]],
+            dtype=np.float64,
+        )
+        homography_full = to_full @ homography
+    else:
+        homography_full = homography.astype(np.float64)
+    if (
+        not np.all(np.isfinite(homography_full))
+        or abs(float(np.linalg.det(homography_full))) < 1e-9
+    ):
+        return None
+    matrix = np.linalg.inv(homography_full)
+    canonical = _warp(gray, matrix, template)
+
+    correlation = float(
+        np.sum(
+            _normalized_thumbnail(canonical)
+            * _normalized_thumbnail(reference_image)
+        )
+    )
+    if not np.isfinite(correlation) or correlation < MIN_FEATURE_CORRELATION:
+        return None
+    inlier_score = min(1.0, inliers / FEATURE_INLIER_SATURATION)
+    correlation_score = max(0.0, min(1.0, correlation))
+    confidence = 0.50 + 0.18 * inlier_score + 0.12 * correlation_score
+    confidence = max(
+        MIN_FEATURE_ALIGNMENT_CONFIDENCE,
+        min(MAX_FEATURE_ALIGNMENT_CONFIDENCE, confidence),
+    )
+    corners_full = _project_corners(homography_full, template.width, template.height)
+    image_area = float(width * height)
+    area_ratio = _polygon_area(corners_full) / image_area if image_area > 0 else 0.0
+    detection = PageDetection(
+        method="feature_homography",
+        confidence=round(confidence, 4),
+        corners=tuple((float(x), float(y)) for x, y in corners_full),
+        area_ratio=round(float(area_ratio), 4),
+        orientation_shift=None,
+        orientation_correlation=round(correlation, 4),
+        orientation_margin=None,
+    )
+    return detection, matrix, canonical
 
 
 def preprocess_image(
@@ -398,11 +601,16 @@ def preprocess_image(
             [frame.x, frame.y2],
         ]
     )
+    reference_image = _load_reference_image(template)
+    reference_thumbnail = (
+        _normalized_thumbnail(reference_image)
+        if reference_image is not None
+        else None
+    )
 
     if detection is not None and detection.corners is not None:
         src = np.float32(detection.corners)
-        reference = _load_reference_thumbnail(template)
-        if reference is None:
+        if reference_thumbnail is None:
             matrix = cv2.getPerspectiveTransform(src, dst)
             canonical = _warp(gray, matrix, template)
             warnings.append("page_orientation_unverified")
@@ -417,7 +625,7 @@ def preprocess_image(
                 candidate_matrix = cv2.getPerspectiveTransform(shifted_src, dst)
                 candidate_canonical = _warp(gray, candidate_matrix, template)
                 corr = float(
-                    np.sum(_normalized_thumbnail(candidate_canonical) * reference)
+                    np.sum(_normalized_thumbnail(candidate_canonical) * reference_thumbnail)
                 )
                 if corr > best_corr:
                     second_corr = best_corr
@@ -486,6 +694,12 @@ def preprocess_image(
             warnings.append("page_frame_not_detected")
         matrix = cv2.getPerspectiveTransform(src, dst)
         canonical = _warp(gray, matrix, template)
+
+    if warnings and reference_image is not None:
+        fallback = _feature_align(gray, template, reference_image)
+        if fallback is not None:
+            detection, matrix, canonical = fallback
+            warnings = []
 
     return PreprocessedPage(
         canonical=canonical,

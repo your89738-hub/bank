@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config import settings
+from app.models.enums import AccountType, Branch, IssueSeverity
 from app.services import engine as engine_module
 from app.services.engine import (
     EngineFailure,
@@ -15,7 +16,7 @@ from app.services.engine import (
     LocalExtractionEngine,
     load_local_extract_form,
 )
-from app.services.extraction_validation import parse_engine_result
+from app.services.extraction_validation import parse_engine_result, validate_extraction
 
 
 class _Result:
@@ -154,3 +155,60 @@ def test_local_engine_satisfies_the_backend_contract_on_a_synthetic_form(
     assert parsed.template_version == "v2-mcb-2026"
     assert parsed.engine_version.startswith("openflow-ai-")
     assert parsed.image["page"]["method"] in {"quad", "contour"}
+
+
+def test_local_engine_accepts_feature_aligned_photo_as_low_confidence(
+    monkeypatch,
+) -> None:
+    pytest.importorskip("cv2")
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    engine_dir = settings.ai_engine_path
+    if not engine_dir.is_dir():
+        pytest.skip("ai-engine directory is not available")
+    monkeypatch.syspath_prepend(str(engine_dir))
+    from pipeline.template import load_template
+    from tools.synthetic_form import render_photo
+
+    template = load_template()
+    data = render_photo(
+        {
+            "account_type": "Call",
+            "currency": "FCY",
+            "gender": "Female",
+            "marital_status": "Married",
+            "occupation": "Self-employed",
+            "source_of_income": "Commission",
+            "estimated_annual_income": "5-10 Mil",
+        },
+        seed=61,
+        template=template,
+        rotate_deg=90.0,
+        perspective=0.35,
+        crop_ratio=0.06,
+    )
+    raw = LocalExtractionEngine(engine_dir).extract(data)
+    parsed = parse_engine_result(raw)
+
+    assert parsed.template_version == "v2-mcb-2026"
+    assert parsed.image["page"]["method"] == "feature_homography"
+    assert parsed.fields.account_type is AccountType.CALL
+    assert parsed.confidence.account_type is not None
+    assert parsed.confidence.account_type < 0.75
+
+    report = validate_extraction(
+        parsed,
+        uploader_branch=Branch.MEIKTILA,
+        today=date(2026, 12, 17),
+    ).validation
+    issues = {(issue.field, issue.code, issue.severity) for issue in report.issues}
+    assert ("account_type", "low_confidence_read", IssueSeverity.WARNING) in issues
+    assert not any(
+        issue.code
+        in {
+            "page_frame_not_detected",
+            "page_orientation_suspect",
+            "page_orientation_unverified",
+        }
+        for issue in report.issues
+    )

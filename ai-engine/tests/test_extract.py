@@ -17,6 +17,7 @@ from tools.synthetic_form import (
     _paste_glyph,
     render_blank,
     render_form,
+    render_photo,
     render_scan,
 )
 
@@ -434,6 +435,43 @@ def test_extract_v2_synthetic_machine_fields_and_checkboxes() -> None:
     assert result.evidence["minor_date_of_birth"]["raw_digits"] == "03022015"
     assert set(result.warnings) <= {"digit_low_confidence:date_of_birth"}
     assert result.image["page"]["method"] == "quad"
+
+
+def test_extract_v2_photo_uses_local_feature_alignment() -> None:
+    template = load_template()
+    for index, options in enumerate(
+        (
+            {"rotate_deg": 0.0, "perspective": 0.50, "crop_ratio": 0.0},
+            {"rotate_deg": 90.0, "perspective": 0.35, "crop_ratio": 0.06},
+        )
+    ):
+        result = engine_extract_form(
+            render_photo(V2_MACHINE_VALUES, seed=51 + index, template=template, **options),
+            template=template,
+        )
+        assert result.template_version == "v2-mcb-2026"
+        assert result.image["page"]["method"] == "feature_homography", index
+        assert result.image["page"]["confidence"] is not None
+        assert 0.55 <= result.image["page"]["confidence"] <= 0.74
+        for warning in (
+            "page_frame_not_detected",
+            "page_orientation_suspect",
+            "page_orientation_unverified",
+        ):
+            assert warning not in result.warnings, (index, warning)
+        for name, expected in V2_MACHINE_VALUES.items():
+            if "date" in name:
+                # Degraded/photo alignment resampling can blur the narrow date cells;
+                # dates are covered by the flat-scan tests and must stay low-confidence
+                # when read from a feature-aligned photo.
+                if result.fields[name] is not None:
+                    assert result.confidence[name] is not None
+                    assert result.confidence[name] < 0.75, (index, name)
+                continue
+            assert result.fields[name] == expected, (index, name, result.fields[name])
+            assert result.confidence[name] is not None
+            assert result.confidence[name] < 0.75, (index, name)
+        assert result.evidence["date_of_birth"]["raw_digits"] is not None
 
 
 def test_extract_v2_reports_invalid_date_generically() -> None:
