@@ -2,24 +2,28 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api import forms as forms_api
-from app.api.deps import get_audit, get_forms, get_storage, get_users
+from app.api.deps import get_audit, get_forms, get_storage, get_training_pool, get_users
 from app.core.security import create_access_token
 from app.main import app
-from app.models.enums import Branch, RecordStatus
+from app.models.enums import AuditAction, Branch, RecordStatus
 from tests.fakes import (
     OTHER_ID,
+    OWNER_ID,
     FakeAuditRepository,
     FakeFormRepository,
     FakeStorage,
     FakeUserRepository,
     make_admin,
     make_form,
+    make_training_pool,
     make_user,
 )
 
@@ -54,10 +58,14 @@ def upload(
     data: bytes = PNG,
     *,
     filename: str = "scan.png",
+    training_consent: bool | None = None,
 ):
+    params = {"filename": filename}
+    if training_consent is not None:
+        params["training_consent"] = "true" if training_consent else "false"
     return client.post(
         "/api/forms",
-        params={"filename": filename},
+        params=params,
         content=data,
         headers={**headers, "Content-Type": "application/octet-stream"},
     )
@@ -87,12 +95,18 @@ def audit() -> FakeAuditRepository:
     return FakeAuditRepository()
 
 
+@pytest.fixture
+def training_pool():
+    return make_training_pool()
+
+
 @pytest.fixture(autouse=True)
-def overrides(users, forms, storage, audit):
+def overrides(users, forms, storage, audit, training_pool):
     app.dependency_overrides[get_users] = lambda: users
     app.dependency_overrides[get_forms] = lambda: forms
     app.dependency_overrides[get_storage] = lambda: storage
     app.dependency_overrides[get_audit] = lambda: audit
+    app.dependency_overrides[get_training_pool] = lambda: training_pool
     yield
     app.dependency_overrides.clear()
 
@@ -319,3 +333,118 @@ def test_general_user_cannot_delete_another_users_form(forms, audit) -> None:
 
     assert response.status_code == 404
     assert audit.events == []
+
+
+# ------------------------------------------------------------ D50 training consent
+
+
+def test_upload_training_consent_defaults_false_and_persists_explicit_true(
+    forms, audit
+) -> None:
+    default = upload(clerk_headers())
+    assert default.status_code == 201
+    assert default.json()["training_consent"] is False
+
+    opted_in = upload(
+        other_headers(),
+        data=PNG + b"other",
+        filename="other.png",
+        training_consent=True,
+    )
+    assert opted_in.status_code == 201
+    assert opted_in.json()["training_consent"] is True
+    assert forms.documents[1]["training_consent"] is True
+
+    listed = client.get("/api/forms", headers=clerk_headers()).json()
+    assert listed["items"][0]["training_consent"] is False
+    admin_list = client.get("/api/forms", headers=admin_headers()).json()
+    by_owner = {row["owner_id"]: row["training_consent"] for row in admin_list["items"]}
+    assert by_owner == {OWNER_ID: False, OTHER_ID: True}
+
+
+def test_owner_withdraws_training_consent_and_samples_are_erased(
+    forms, training_pool, audit
+) -> None:
+    response = upload(clerk_headers(), training_consent=True)
+    form_id = response.json()["form_id"]
+    asyncio.run(
+        training_pool.add_candidates(
+            owner_id=OWNER_ID,
+            form_id=form_id,
+            candidates=[
+                {
+                    "field": "full_name",
+                    "kind": "handwriting",
+                    "label": "Aung Aung",
+                    "crop_png": b"\x89PNG\r\n\x1a\ncrop",
+                }
+            ],
+        )
+    )
+    assert asyncio.run(training_pool.stats())["total"] == 1
+
+    withdrawn = client.delete(
+        f"/api/forms/{form_id}/training-consent", headers=clerk_headers()
+    )
+    assert withdrawn.status_code == 200
+    assert withdrawn.json() == {
+        "form_id": form_id,
+        "training_consent": False,
+        "erased_samples": 1,
+    }
+    assert forms.documents[0]["training_consent"] is False
+    assert asyncio.run(training_pool.stats())["total"] == 0
+    event = next(
+        item
+        for item in audit.events
+        if item["action"] is AuditAction.TRAINING
+        and item["detail"].get("operation") == "withdraw_consent"
+    )
+    assert event["actor_id"] == OWNER_ID
+    assert event["detail"]["erased_samples"] == 1
+    assert "Aung Aung" not in json.dumps(event["detail"])
+
+
+def test_training_consent_withdrawal_is_owner_only(forms, training_pool) -> None:
+    form_id = upload(clerk_headers(), training_consent=True).json()["form_id"]
+    assert (
+        client.delete(
+            f"/api/forms/{form_id}/training-consent", headers=other_headers()
+        ).status_code
+        == 404
+    )
+    assert (
+        client.delete(
+            f"/api/forms/{form_id}/training-consent", headers=admin_headers()
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(
+            "/api/forms/FRM-2026-MISSING/training-consent", headers=clerk_headers()
+        ).status_code
+        == 404
+    )
+    assert forms.documents[0]["training_consent"] is True
+    assert (
+        client.delete(
+            f"/api/forms/{form_id}/training-consent", headers=clerk_headers()
+        ).status_code
+        == 200
+    )
+
+
+def test_training_consent_withdrawal_reports_audit_without_pii(audit) -> None:
+    form_id = upload(clerk_headers(), training_consent=False).json()["form_id"]
+    response = client.delete(
+        f"/api/forms/{form_id}/training-consent", headers=clerk_headers()
+    )
+    assert response.status_code == 200
+    assert response.json()["erased_samples"] == 0
+    event = audit.events[-1]
+    assert event["action"] is AuditAction.TRAINING
+    assert event["detail"] == {
+        "operation": "withdraw_consent",
+        "training_consent": False,
+        "erased_samples": 0,
+    }

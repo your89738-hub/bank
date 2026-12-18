@@ -33,6 +33,7 @@ from app.models.fields import (
     FIELD_LABELS,
     PASSING_REQUIRED_FIELDS,
     PROVISIONAL_TEMPLATE_VERSION,
+    is_handwriting_capable,
     is_machine_capable,
 )
 from app.services.engine import EngineContractError
@@ -56,6 +57,7 @@ _LOW_CONFIDENCE_MESSAGE = (
 _LOW_CONFIDENCE_DIGITS_MESSAGE = (
     "One or more digits were read with low confidence; verify against the scan."
 )
+_HANDWRITING_WARNING_PREFIX = "handwriting_suggested:"
 
 
 @dataclass(frozen=True)
@@ -107,6 +109,17 @@ def parse_engine_result(raw: Mapping[str, Any]) -> ParsedExtraction:
     template_version = _require_version(raw, "template_version", 32)
     engine_version = _require_version(raw, "engine_version", 64)
 
+    raw_warnings = raw["warnings"]
+    if not isinstance(raw_warnings, list) or not all(
+        isinstance(item, str) for item in raw_warnings
+    ):
+        raise EngineContractError("engine warnings must be a list of strings")
+    handwriting_suggested = {
+        warning[len(_HANDWRITING_WARNING_PREFIX) :]
+        for warning in raw_warnings
+        if warning.startswith(_HANDWRITING_WARNING_PREFIX)
+    }
+
     raw_fields = _require_mapping(raw["fields"], "fields")
     if set(raw_fields) != set(FIELD_KEYS):
         raise EngineContractError(
@@ -115,10 +128,20 @@ def parse_engine_result(raw: Mapping[str, Any]) -> ParsedExtraction:
     for key in FIELD_KEYS:
         value = raw_fields.get(key)
         machine_capable = is_machine_capable(key, template_version)
+        handwriting = (
+            is_handwriting_capable(key, template_version)
+            and key in handwriting_suggested
+        )
         if not machine_capable:
             if value is not None:
+                if handwriting:
+                    if not isinstance(value, str):
+                        raise EngineContractError(
+                            f"engine handwriting field '{key}' must be text"
+                        )
+                    continue
                 if key in _MANUAL_VALUE_KEYS:
-                    # D18/D13: free text, NRC letters and branch are never machine-read.
+                    # D18/D51: free text is only accepted with an explicit D51 warning.
                     raise EngineContractError(
                         f"engine must not return a value for '{key}'"
                     )
@@ -132,6 +155,8 @@ def parse_engine_result(raw: Mapping[str, Any]) -> ParsedExtraction:
                 raise EngineContractError(
                     f"engine must not return a value for human-owned field '{key}'"
                 )
+            elif handwriting and key in handwriting_suggested:
+                continue
             continue
         if key in DATE_FIELDS:
             if value is not None and not isinstance(value, str):
@@ -166,13 +191,18 @@ def parse_engine_result(raw: Mapping[str, Any]) -> ParsedExtraction:
         )
     for key in FIELD_KEYS:
         value = raw_confidence.get(key)
-        allowed = key == "nrc_number" or is_machine_capable(key, template_version)
+        machine_capable = is_machine_capable(key, template_version)
+        handwriting = (
+            is_handwriting_capable(key, template_version)
+            and key in handwriting_suggested
+        )
+        allowed = key == "nrc_number" or machine_capable or handwriting
         if value is not None and not allowed:
             raise EngineContractError(
                 f"engine must not score human-owned field '{key}'"
             )
         if (
-            is_machine_capable(key, template_version)
+            (machine_capable or handwriting)
             and raw_fields.get(key) is not None
             and value is None
         ):
@@ -193,12 +223,6 @@ def parse_engine_result(raw: Mapping[str, Any]) -> ParsedExtraction:
         nrc_digits = NrcDigits.model_validate(dict(raw_nrc))
     except ValidationError as exc:
         raise EngineContractError("engine nrc_digits are invalid") from exc
-
-    raw_warnings = raw["warnings"]
-    if not isinstance(raw_warnings, list) or not all(
-        isinstance(item, str) for item in raw_warnings
-    ):
-        raise EngineContractError("engine warnings must be a list of strings")
 
     image = dict(_require_mapping(raw["image"], "image"))
     field_boxes = dict(_require_mapping(raw["field_boxes"], "field_boxes"))
@@ -270,6 +294,22 @@ def _warning_to_issue(warning: str) -> tuple[ValidationIssue, str | None]:
             ),
             None,
         )
+
+    if warning.startswith(_HANDWRITING_WARNING_PREFIX):
+        source = warning[len(_HANDWRITING_WARNING_PREFIX) :]
+        if source in FIELD_KEYS:
+            return (
+                ValidationIssue(
+                    field=source,
+                    code="handwriting_suggested",
+                    message=(
+                        f"{_field_label(source)} was suggested by local handwriting "
+                        "recognition; the user must verify it against the scan."
+                    ),
+                    severity=IssueSeverity.WARNING,
+                ),
+                source,
+            )
 
     for suffix, kind, message_template in (
         ("_invalid", "invalid", "{label} was marked but is not a valid date."),
@@ -365,11 +405,26 @@ def validate_extraction(
             seen.add(key)
             issues.append(issue)
 
+    handwriting_fields: set[str] = set()
     for warning in parsed.warnings:
         issue, field_name = _warning_to_issue(warning)
         if field_name is not None:
             engine_issue_fields.add(field_name)
         add_issue(issue)
+        if warning.startswith(_HANDWRITING_WARNING_PREFIX):
+            suggested = warning[len(_HANDWRITING_WARNING_PREFIX) :]
+            if suggested in FIELD_KEYS:
+                handwriting_fields.add(suggested)
+                add_issue(
+                    ValidationIssue(
+                        field=suggested,
+                        code="human_verification_required",
+                        message=(
+                            "Machine-suggested handwriting must be verified by the user."
+                        ),
+                        severity=IssueSeverity.WARNING,
+                    )
+                )
 
     payload = parsed.fields.model_dump()
     confidence = parsed.confidence.model_dump()
@@ -387,7 +442,8 @@ def validate_extraction(
         )
 
     for key in FIELD_KEYS:
-        if not is_machine_capable(key, parsed.template_version):
+        machine_capable = is_machine_capable(key, parsed.template_version)
+        if not machine_capable and key not in handwriting_fields:
             continue
         score = confidence.get(key)
         if (

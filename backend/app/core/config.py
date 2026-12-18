@@ -115,6 +115,13 @@ class Settings(BaseSettings):
     # relative to this backend package so no build step is needed.
     ai_engine_dir: str = ""
 
+    # Consent-gated local training pool (D50). Disabled capture is a global kill switch;
+    # retention bounds stored crops; size/count caps protect the database from abuse.
+    training_capture_enabled: bool = True
+    training_retention_days: int = 180
+    training_max_samples_per_form: int = 80
+    training_max_crop_bytes: int = 250_000
+
     @property
     def ai_engine_path(self) -> Path:
         if self.ai_engine_dir.strip():

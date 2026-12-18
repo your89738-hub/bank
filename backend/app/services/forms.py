@@ -51,6 +51,7 @@ class FormRow(BaseModel):
     owner_name: str | None = None
     created_at: datetime
     duplicate: bool = False
+    training_consent: bool = False
 
 
 class FormFile(BaseModel):
@@ -81,6 +82,7 @@ class FormRepository:
             status=document.get("status", RecordStatus.DRAFT),
             owner_id=document["owner_id"],
             created_at=document["created_at"],
+            training_consent=bool(document.get("training_consent", False)),
         )
 
     def _scope(self, viewer: UserPublic) -> dict:
@@ -108,6 +110,7 @@ class FormRepository:
         sha256: str,
         bucket: str,
         object_key: str,
+        training_consent: bool = False,
     ) -> tuple[FormRow, bool]:
         """Insert the row. Returns `(row, duplicate)`; a lost race returns the winner."""
         now = datetime.now(UTC)
@@ -122,6 +125,7 @@ class FormRepository:
             "bucket": bucket,
             "object_key": object_key,
             "status": RecordStatus.DRAFT.value,
+            "training_consent": bool(training_consent),
             "created_at": now,
             "updated_at": now,
             "deleted_at": None,
@@ -270,6 +274,15 @@ class FormRepository:
             filename=document["original_filename"],
             size_bytes=int(document["size_bytes"]),
         )
+
+    async def withdraw_training_consent(self, viewer: UserPublic, form_id: str) -> bool:
+        """Set the owner's consent flag off without touching the upload itself (D50)."""
+        now = datetime.now(UTC)
+        result = await self._collection.update_one(
+            {**self._scope(viewer), "form_id": form_id},
+            {"$set": {"training_consent": False, "updated_at": now}},
+        )
+        return result.matched_count == 1
 
     async def soft_delete(self, viewer: UserPublic, form_id: str) -> bool:
         """§4.3: `deleted_at` is set, the row and its blob stay for the audit trail."""

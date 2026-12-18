@@ -21,6 +21,7 @@ from app.api.deps import (
     get_forms,
     get_reports,
     get_storage,
+    get_training_pool,
     get_users,
     get_verifications,
 )
@@ -41,6 +42,7 @@ from tests.fakes import (
     FakeUserRepository,
     FakeVerificationRepository,
     make_admin,
+    make_training_pool,
     make_user,
 )
 
@@ -109,6 +111,8 @@ def overrides(
     app.dependency_overrides[get_users] = lambda: users
     app.dependency_overrides[get_forms] = lambda: forms
     app.dependency_overrides[get_storage] = lambda: storage
+    pool = make_training_pool()
+    app.dependency_overrides[get_training_pool] = lambda: pool
     app.dependency_overrides[get_extractions] = lambda: extractions
     app.dependency_overrides[get_engine] = lambda: engine
     app.dependency_overrides[get_customers] = lambda: customers

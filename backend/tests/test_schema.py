@@ -13,10 +13,11 @@ EXPECTED = {
     "rpa_logs",
     "audit_logs",
     "notifications",
+    "training_samples",
 }
 
 
-def test_all_ten_collections_are_defined() -> None:
+def test_all_eleven_collections_are_defined() -> None:
     assert set(COLLECTIONS) == EXPECTED
 
 
@@ -35,6 +36,7 @@ def test_every_collection_is_indexed_by_its_business_id() -> None:
     unique_keys = {
         "customers": "customer_id",
         "bank_forms": "form_id",
+        "training_samples": "sample_id",
     }
     for collection, field in unique_keys.items():
         unique_fields = [

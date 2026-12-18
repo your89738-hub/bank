@@ -31,7 +31,7 @@ def issue_keys(report) -> set[tuple[str | None, str, IssueSeverity]]:
 def test_parse_accepts_the_phase_6_output_contract() -> None:
     result = parse_engine_result(make_engine_result())
 
-    assert result.engine_version == "openflow-ai-0.6.0"
+    assert result.engine_version == "openflow-ai-0.7.0"
     assert result.template_version == "v1-provisional"
     assert result.fields.full_name is None
     assert result.fields.address is None
@@ -561,3 +561,77 @@ def test_validate_treats_blank_human_fields_as_missing_and_invalid() -> None:
     assert ("address", "invalid_address", IssueSeverity.ERROR) in issues
     assert "full_name" in validated.validation.missing_fields
     assert "address" in validated.validation.missing_fields
+
+
+# ------------------------------------------------------------ D51 handwriting
+
+
+def test_parse_accepts_handwriting_suggestion_with_matching_warning() -> None:
+    payload = make_engine_result(
+        template_version="v2-mcb-2026",
+        fields={"full_name": "Aung Aung"},
+        confidence={"full_name": 0.88},
+        warnings=["handwriting_suggested:full_name"],
+    )
+    result = parse_engine_result(payload)
+
+    assert result.fields.full_name == "Aung Aung"
+    assert result.confidence.full_name == 0.88
+
+
+def test_parse_rejects_handwriting_value_without_the_warning() -> None:
+    payload = make_engine_result(
+        template_version="v2-mcb-2026",
+        fields={"full_name": "Aung Aung"},
+        confidence={"full_name": 0.88},
+    )
+    with pytest.raises(EngineContractError):
+        parse_engine_result(payload)
+
+
+def test_parse_rejects_handwriting_for_excluded_manual_field() -> None:
+    payload = make_engine_result(
+        template_version="v2-mcb-2026",
+        fields={"phone_number": "09771234567"},
+        confidence={"phone_number": 0.88},
+        warnings=["handwriting_suggested:phone_number"],
+    )
+    with pytest.raises(EngineContractError):
+        parse_engine_result(payload)
+
+
+def test_validate_handwriting_adds_verification_and_low_confidence_warnings() -> None:
+    payload = make_engine_result(
+        template_version="v2-mcb-2026",
+        fields={"full_name": "Aung Aung"},
+        confidence={"full_name": 0.5},
+        warnings=["handwriting_suggested:full_name"],
+    )
+    report = validate_extraction(
+        parse_engine_result(payload),
+        uploader_branch=Branch.MEIKTILA,
+        today=TODAY,
+    ).validation
+    issues = issue_keys(report)
+
+    assert ("full_name", "handwriting_suggested", IssueSeverity.WARNING) in issues
+    assert ("full_name", "human_verification_required", IssueSeverity.WARNING) in issues
+    assert ("full_name", "low_confidence_read", IssueSeverity.WARNING) in issues
+    assert "full_name" not in report.missing_fields
+
+
+def test_validate_handwriting_high_confidence_has_no_low_confidence_warning() -> None:
+    payload = make_engine_result(
+        template_version="v2-mcb-2026",
+        fields={"full_name": "Aung Aung"},
+        confidence={"full_name": 0.91},
+        warnings=["handwriting_suggested:full_name"],
+    )
+    report = validate_extraction(
+        parse_engine_result(payload), uploader_branch=Branch.MEIKTILA, today=TODAY
+    ).validation
+    issues = issue_keys(report)
+
+    assert ("full_name", "handwriting_suggested", IssueSeverity.WARNING) in issues
+    assert ("full_name", "human_verification_required", IssueSeverity.WARNING) in issues
+    assert ("full_name", "low_confidence_read", IssueSeverity.WARNING) not in issues

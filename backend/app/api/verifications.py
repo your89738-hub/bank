@@ -18,17 +18,24 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.api.deps import (
     get_audit,
     get_customers,
+    get_engine,
     get_extractions,
     get_forms,
+    get_storage,
+    get_training_pool,
     get_verifications,
 )
+from app.core.config import settings
 from app.core.permissions import CurrentUser
+from app.core.storage import StorageBackend
 from app.models.customer import CustomerFields
 from app.models.enums import AuditAction
 from app.services.audit import AuditRepository
 from app.services.customers import CustomerRepository
+from app.services.engine import ExtractionEngine
 from app.services.extractions import ExtractionRepository
 from app.services.forms import FormRepository
+from app.services.training_pool import TrainingPoolRepository
 from app.services.verification import (
     BranchMismatchError,
     VerificationConflictError,
@@ -114,10 +121,22 @@ async def verify_form(
     customers: Annotated[CustomerRepository, Depends(get_customers)],
     extractions: Annotated[ExtractionRepository, Depends(get_extractions)],
     verifications: Annotated[VerificationRepository, Depends(get_verifications)],
+    storage: Annotated[StorageBackend, Depends(get_storage)],
+    engine: Annotated[ExtractionEngine, Depends(get_engine)],
+    training_pool: Annotated[TrainingPoolRepository, Depends(get_training_pool)],
     audit: Annotated[AuditRepository, Depends(get_audit)],
 ) -> VerificationOutcome:
     """Approve (save customer) or reject (no customer). Never triggers RPA."""
-    service = VerificationService(forms, customers, extractions, verifications)
+    service = VerificationService(
+        forms,
+        customers,
+        extractions,
+        verifications,
+        storage=storage,
+        engine=engine,
+        training_pool=training_pool,
+        capture_enabled=settings.training_capture_enabled,
+    )
     try:
         outcome = await service.submit(
             user,

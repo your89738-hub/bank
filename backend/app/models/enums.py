@@ -126,6 +126,8 @@ class AuditAction(StrEnum):
     USER_MANAGE = "user_manage"
     EXPORT = "export"
     RPA = "rpa"
+    TRAINING = "training"
+    MODEL = "model"
 
 
 class ReportKind(StrEnum):
@@ -136,6 +138,14 @@ class ReportKind(StrEnum):
     USER_ACTIVITY = "user_activity"
     EXTRACTION_ACCURACY = "extraction_accuracy"
     RPA_SUCCESS = "rpa_success"
+
+
+class TrainingSampleStatus(StrEnum):
+    """Moderation state of a consent-gated training sample (D50)."""
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
 
 
 class IssueSeverity(StrEnum):

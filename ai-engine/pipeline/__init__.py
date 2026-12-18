@@ -1,6 +1,7 @@
 """Structured field extraction pipeline (Phase 6).
 
-Implements D18 (no handwriting model), D27 (single form template) and D28
+Implements D18 as amended by D51 (digits, checkboxes, vocabulary and selected local
+handwriting suggestions), D27 (single form template), D50 training capture and D28
 (accuracy gate measured in Phase 1.5). The engine is local-only: it reads an image,
 returns field values with per-field confidence and never writes to MongoDB or RPA.
 """
@@ -8,6 +9,7 @@ returns field values with per-field confidence and never writes to MongoDB or RP
 from pipeline.checkbox import CheckboxReading, read_checkbox_group
 from pipeline.digits import DigitClassifier, DigitFieldReading, read_digit_field
 from pipeline.extract import ENGINE_VERSION, ExtractionResult, extract_form
+from pipeline.handwriting import HandwritingReading, HandwritingRecognizer
 from pipeline.preprocess import (
     ImageDecodeError,
     PageDetection,
@@ -31,6 +33,8 @@ __all__ = [
     "ExtractionResult",
     "FieldDef",
     "FormTemplate",
+    "HandwritingReading",
+    "HandwritingRecognizer",
     "ImageDecodeError",
     "PageDetection",
     "PreprocessedPage",

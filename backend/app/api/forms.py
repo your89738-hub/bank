@@ -35,6 +35,7 @@ from app.api.deps import (
     get_extractions,
     get_forms,
     get_storage,
+    get_training_pool,
     get_users,
 )
 from app.core.config import settings
@@ -64,6 +65,7 @@ from app.services.extraction import (
 )
 from app.services.extractions import ExtractionRepository, ExtractionRow
 from app.services.forms import FormRepository, FormRow, new_form_id
+from app.services.training_pool import TrainingPoolRepository
 from app.services.users import UserRepository
 
 router = APIRouter(prefix="/forms", tags=["forms"])
@@ -132,6 +134,7 @@ async def upload_form(
     audit: Annotated[AuditRepository, Depends(get_audit)],
     users: Annotated[UserRepository, Depends(get_users)],
     filename: Annotated[str, Query(min_length=1, max_length=255)],
+    training_consent: Annotated[bool, Query()] = False,
 ) -> FormRow:
     """Store one scanned page. The branch comes from the uploader's profile (D13)."""
     if user.branch is None:
@@ -174,6 +177,7 @@ async def upload_form(
             sha256=blob.sha256,
             bucket=storage.bucket,
             object_key=blob.key,
+            training_consent=training_consent,
         )
         if duplicate:
             response.status_code = status.HTTP_200_OK
@@ -420,6 +424,59 @@ async def read_form(
             status_code=status.HTTP_404_NOT_FOUND, detail="Form not found"
         )
     return (await _with_owner_names([row], users))[0]
+
+
+class TrainingConsentResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    form_id: str
+    training_consent: bool
+    erased_samples: int
+
+
+@router.delete("/{form_id}/training-consent", response_model=TrainingConsentResult)
+async def withdraw_training_consent(
+    form_id: str,
+    request: Request,
+    user: CurrentUser,
+    forms: Annotated[FormRepository, Depends(get_forms)],
+    pool: Annotated[TrainingPoolRepository, Depends(get_training_pool)],
+    audit: Annotated[AuditRepository, Depends(get_audit)],
+) -> TrainingConsentResult:
+    """Owner withdraws D50 consent; every stored sample for this form is hard-deleted."""
+    row = await forms.get_row(user, form_id)
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Form not found"
+        )
+    if row.owner_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the uploader can withdraw training consent",
+        )
+    changed = await forms.withdraw_training_consent(user, form_id)
+    if not changed:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Form not found"
+        )
+    erased = await pool.withdraw_for_form(user.id, form_id)
+    await audit.record(
+        action=AuditAction.TRAINING,
+        entity="bank_forms",
+        actor_id=user.id,
+        actor_role=user.role,
+        entity_id=form_id,
+        detail={
+            "operation": "withdraw_consent",
+            "training_consent": False,
+            "erased_samples": erased,
+        },
+        ip_address=_client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+    return TrainingConsentResult(
+        form_id=form_id, training_consent=False, erased_samples=erased
+    )
 
 
 @router.delete("/{form_id}", status_code=status.HTTP_204_NO_CONTENT)

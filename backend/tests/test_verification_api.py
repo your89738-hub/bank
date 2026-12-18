@@ -11,8 +11,11 @@ from fastapi.testclient import TestClient
 from app.api.deps import (
     get_audit,
     get_customers,
+    get_engine,
     get_extractions,
     get_forms,
+    get_storage,
+    get_training_pool,
     get_users,
     get_verifications,
 )
@@ -32,12 +35,15 @@ from tests.fakes import (
     OTHER_ID,
     FakeAuditRepository,
     FakeCustomerRepository,
+    FakeExtractionEngine,
     FakeExtractionRepository,
     FakeFormRepository,
+    FakeStorage,
     FakeUserRepository,
     FakeVerificationRepository,
     make_admin,
     make_form,
+    make_training_pool,
     make_user,
 )
 
@@ -127,7 +133,7 @@ def make_extraction(*, form_id: str = FORM_ID, **field_overrides) -> ExtractionR
             missing_fields=["full_name", "nrc_number", "address"],
         ),
         template_version="v1-provisional",
-        engine_version="openflow-ai-0.6.0",
+        engine_version="openflow-ai-0.7.0",
         attempt=1,
         image={},
         field_boxes={},
@@ -175,13 +181,33 @@ def audit() -> FakeAuditRepository:
     return FakeAuditRepository()
 
 
+@pytest.fixture
+def storage(tmp_path) -> FakeStorage:
+    return FakeStorage(tmp_path / "forms")
+
+
+@pytest.fixture
+def engine() -> FakeExtractionEngine:
+    return FakeExtractionEngine()
+
+
+@pytest.fixture
+def training_pool():
+    return make_training_pool()
+
+
 @pytest.fixture(autouse=True)
-def overrides(users, forms, customers, extractions, verifications, audit):
+def overrides(
+    users, forms, customers, extractions, verifications, audit, storage, engine, training_pool
+):
     app.dependency_overrides[get_users] = lambda: users
     app.dependency_overrides[get_forms] = lambda: forms
     app.dependency_overrides[get_customers] = lambda: customers
     app.dependency_overrides[get_extractions] = lambda: extractions
     app.dependency_overrides[get_verifications] = lambda: verifications
+    app.dependency_overrides[get_storage] = lambda: storage
+    app.dependency_overrides[get_engine] = lambda: engine
+    app.dependency_overrides[get_training_pool] = lambda: training_pool
     app.dependency_overrides[get_audit] = lambda: audit
     yield
     app.dependency_overrides.clear()
@@ -389,3 +415,102 @@ def test_verification_note_length_is_capped() -> None:
     response = reject(clerk_headers(), note="x" * 501)
 
     assert response.status_code == 422
+
+
+# ------------------------------------------------------------ D50 training capture
+
+
+def _seed_consented_capture(forms, storage, engine, *, consent: bool = True) -> None:
+    forms.documents[0]["training_consent"] = consent
+    storage.blobs[forms.documents[0]["object_key"]] = b"stored-scan-bytes"
+    engine.capture_samples = [
+        {
+            "field": "full_name",
+            "kind": "handwriting",
+            "label": "Aung Aung",
+            "crop_png": b"\x89PNG\r\n\x1a\ncrop",
+        }
+    ]
+
+
+def test_approval_captures_training_samples_only_with_consent(
+    forms, storage, engine, training_pool
+) -> None:
+    _seed_consented_capture(forms, storage, engine, consent=True)
+    response = approve(clerk_headers(), fields=valid_fields(full_name="Daw Hla"))
+
+    assert response.status_code == 200
+    assert len(engine.capture_calls) == 1
+    call = engine.capture_calls[0]
+    assert call["image"] == b"stored-scan-bytes"
+    assert call["fields"]["full_name"] == "Daw Hla"
+    assert call["fields"]["branch"] == "Meiktila"
+    stats = __import__("asyncio").run(training_pool.stats())
+    assert stats["total"] == 1
+    assert stats["pending"] == 1
+    assert stats["by_kind"]["handwriting"] == 1
+    stored = training_pool._collection.docs[0]  # type: ignore[attr-defined]
+    assert "Aung Aung" not in stored["label_encrypted"]
+    assert stored["crop_encrypted"].startswith("encb:v1:")
+
+
+def test_approval_without_consent_does_not_capture(
+    forms, storage, engine, training_pool
+) -> None:
+    _seed_consented_capture(forms, storage, engine, consent=False)
+    response = approve(clerk_headers())
+
+    assert response.status_code == 200
+    assert engine.capture_calls == []
+    assert __import__("asyncio").run(training_pool.stats())["total"] == 0
+
+
+def test_rejection_never_captures_training_samples(
+    forms, storage, engine, training_pool
+) -> None:
+    _seed_consented_capture(forms, storage, engine, consent=True)
+    response = reject(clerk_headers(), note="unreadable")
+
+    assert response.status_code == 200
+    assert engine.capture_calls == []
+    assert __import__("asyncio").run(training_pool.stats())["total"] == 0
+
+
+def test_training_capture_failure_never_blocks_approval(
+    forms, storage, engine, training_pool, customers
+) -> None:
+    _seed_consented_capture(forms, storage, engine, consent=True)
+    engine.capture_error = RuntimeError("capture failed")
+    response = approve(clerk_headers())
+
+    assert response.status_code == 200
+    assert response.json()["customer"]["customer_id"]
+    assert len(customers.documents) == 1
+    assert __import__("asyncio").run(training_pool.stats())["total"] == 0
+
+
+def test_invalid_capture_candidate_never_blocks_approval(
+    forms, storage, engine, training_pool
+) -> None:
+    _seed_consented_capture(forms, storage, engine, consent=True)
+    engine.capture_samples = [
+        {"field": "full_name", "kind": "handwriting", "label": "Aung", "crop_png": b"bad"}
+    ]
+    response = approve(clerk_headers())
+
+    assert response.status_code == 200
+    assert __import__("asyncio").run(training_pool.stats())["total"] == 0
+
+
+def test_global_capture_kill_switch_skips_capture(
+    forms, storage, engine, training_pool, monkeypatch
+) -> None:
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "training_capture_enabled", False)
+    _seed_consented_capture(forms, storage, engine, consent=True)
+    response = approve(clerk_headers())
+
+    assert response.status_code == 200
+    assert engine.capture_calls == []
+    assert __import__("asyncio").run(training_pool.stats())["total"] == 0

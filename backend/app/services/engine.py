@@ -39,6 +39,13 @@ class ExtractionEngine(ABC):
     def extract(self, image: bytes) -> dict[str, Any]:
         """Return the JSON-serialisable Phase 6 result dictionary for one form image."""
 
+    def capture_training_samples(
+        self, image: bytes, fields: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Return optional D50 capture candidates; the default engine has none."""
+        del image, fields
+        return []
+
     def warm_up(self) -> None:
         """Optional preloading hook; local inference is loaded lazily by default."""
 
@@ -93,6 +100,28 @@ class LocalExtractionEngine(ExtractionEngine):
         if not isinstance(payload, dict):
             raise EngineFailure("Extraction engine returned an unsupported result")
         return payload
+
+    def capture_training_samples(
+        self, image: bytes, fields: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Preprocess the scan and crop verified fields for the D50 training pool."""
+        if str(self._engine_dir.resolve()) not in sys.path:
+            sys.path.append(str(self._engine_dir.resolve()))
+        try:
+            from pipeline.training_capture import capture_training_samples
+        except Exception as exc:
+            raise EngineFailure(
+                f"Training capture could not be loaded ({type(exc).__name__})"
+            ) from exc
+        try:
+            candidates = capture_training_samples(image, fields)
+        except Exception as exc:
+            raise EngineFailure(
+                f"Training capture failed ({type(exc).__name__})"
+            ) from exc
+        if not isinstance(candidates, list):
+            raise EngineFailure("Training capture returned an unsupported result")
+        return candidates
 
 
 __all__ = [

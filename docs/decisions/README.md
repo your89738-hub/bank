@@ -12,3 +12,5 @@ One-page records for decisions whose rationale is longer than a table row.
 | [`D47-quality-gates.md`](D47-quality-gates.md) | Quality gates, coverage and CI (repository-wide QA) |
 | [`D48-mcb-form-extension.md`](D48-mcb-form-extension.md) | M CB real form 45-field extension (pages 01 and 04) |
 | [`D49-real-photo-feature-alignment.md`](D49-real-photo-feature-alignment.md) | Local real-photo feature alignment fallback |
+| [`D50-consent-training-pool.md`](D50-consent-training-pool.md) | Consent-gated local training pool |
+| [`D51-local-handwriting-suggestions.md`](D51-local-handwriting-suggestions.md) | Local Burmese handwriting suggestions and model registry |

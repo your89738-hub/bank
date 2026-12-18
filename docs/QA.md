@@ -96,12 +96,16 @@ These are intentionally outside the automated gates and must not be reported as 
   printed form and the D20 200-form anonymised corpus; D28's threshold remains unset.
   Current engine tests use synthetic forms only (D46, D49), and no real-form accuracy is
   claimed.
-- **Burmese handwriting** is not machine-read (D18); human verification remains
+- **Burmese handwriting** may receive local suggestions for 15 selected manual text fields
+  (D18 amended by D51), but real handwriting accuracy is not claimed: the shipped model
+  is a synthetic-Myanmar-font bootstrap, human verification remains mandatory, and real
+  labelled samples/calibration are still pending.
   mandatory.
 - **Real-stack E2E** against MongoDB Atlas, Redis, MinIO, Nginx/TLS and the live bank
   portal needs credentials/infrastructure unavailable in CI (Atlas DNS, Docker daemon
   and infra `.env` were unavailable during D47 verification). Live RPA portal
   selectors, URLs and sandbox credentials are still pending (D42).
+- **Model upgrades** require manual/offline registry review: `python -m pipeline.model_registry verify` checks SHA-256 integrity; `retrain_digit_model.py` / `calibrate_checkbox.py` produce candidates only and do not promote them automatically.
 - **Frontend lint/accessibility/coverage**: there is no ESLint or automated
   accessibility suite configured, and no frontend coverage threshold; TypeScript
   strict checking, Vitest unit tests and mocked E2E are the current frontend gates.

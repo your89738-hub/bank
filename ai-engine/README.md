@@ -2,7 +2,15 @@
 
 Implements the local pipeline of §5 under three binding decisions:
 
-- **D18** — no Burmese handwriting model. Only digits, checkboxes and a fixed
+- **D18 as amended by D51** ? digits, checkboxes and fixed vocabulary are machine-read;
+  15 selected manual text fields may receive local Burmese handwriting suggestions with
+  mandatory human verification; other free text remains user-entered. Real handwriting
+  accuracy is not claimed (synthetic bootstrap only).
+- **D50** ? consent-gated local training pool: approved consented forms can yield
+  encrypted crops/labels for administrator review, separate from the D20 evaluation
+  corpus; capture never blocks approval.
+- **D51** ? model registry (`models/registry.json`) with SHA-256 integrity and offline
+  approve/rollback CLI; active models resolve through it.
   vocabulary are recognised; full name and address are entered or corrected by the user.
 - **D27** — one printed form template for all four branches. Field boxes are defined
   once and versioned with that template.
@@ -32,8 +40,12 @@ image bytes/path
   -> digits.py       illumination flattening, Otsu ink mask, grid-line/sliver/frame
                      filtering, MNIST-style normalisation, local NumPy MLP digit
                      classification with per-cell top-2 margin
-  -> checkbox.py     ink-density reading of each template checkbox group
-  -> extract.py      assemble the 45 D48 fields + confidence + evidence + warnings,
+  -> checkbox.py     ink-density reading of each template checkbox group using the
+                     active calibration artifact
+  -> handwriting.py  local Burmese line suggestion for selected manual fields
+                     (added-ink vs blank reference, 16x32 windows stride 8, MLP,
+                     greedy collapse; human verification mandatory)
+  -> extract.py      assemble the 45 D48/D51 fields + confidence + evidence + warnings,
                      applying gap and unreliable-page fail-safes
 ```
 
@@ -43,7 +55,10 @@ image bytes/path
 | `pipeline/preprocess.py` | image decode; shadow-tolerant page-frame detection; reference-image orientation matching; local SIFT feature-homography fallback for real photos (D49); fallback warning `page_frame_not_detected` |
 | `pipeline/segmentation.py` | shared ink mask, border-line/sliver and hollow-frame filtering |
 | `pipeline/digits.py` | digit cell reading with confidence margin, MNIST-style canvas, `DigitClassifier` |
-| `pipeline/checkbox.py` | generic checkbox-group reading, ambiguous-mark detection |
+| `pipeline/checkbox.py` | generic checkbox-group reading, ambiguous-mark detection, active calibration artifact |
+| `pipeline/handwriting.py` | D51 local Burmese line recognizer, added-ink mask and field reader |
+| `pipeline/model_registry.py` | model registry verification, active path resolution and offline CLI (D50/D51) |
+| `pipeline/training_capture.py` | D50 best-effort candidate cropping from an approved consented form |
 | `pipeline/extract.py` | `extract_form(...) -> ExtractionResult` (the public entry point; generic by template field kind) |
 | `pipeline/evaluate.py` | D28 evaluation harness over a JSONL manifest |
 | `pipeline/__main__.py` | CLI: `python -m pipeline <image>` |
@@ -97,13 +112,18 @@ image bytes/path
 
 ### Output contract
 
-`extract_form(source, template=None, classifier=None)` returns all 45 D48 field keys
+`extract_form(source, template=None, classifier=None, handwriting=None)` returns all 45 D48 field keys
 (`FIELD_ORDER`; the original eight D10 keys first). The template decides which fields
 are machine-read; absent or unread fields stay `None`:
 
-- `full_name`, `address`, `nrc_number`, manual names/IDs/contact/employment/nominee/
-  introducer text and `branch` are always `None` (human entry or uploader profile,
-  D13/D18).
+- `branch` is always `None` (uploader profile, D13). `nrc_number` and most manual text
+  fields stay `None`; 15 selected D51 text fields (`full_name`, `address`,
+  `father_name`, `product_name`, `permanent_address`, `sector`, `company_name`,
+  `designation`, `minor_name`, `minor_relationship`, `nominee_name`, `nominee_address`,
+  `nominee_relationship`, `introducer_name`, `introducer_2_name`) may return a local
+  handwriting suggestion with confidence only when added ink differs from the blank
+  reference, the model output is non-empty and confidence >= 0.50, plus warning
+  `handwriting_suggested:<field>`. Every suggestion requires human verification.
 - On the default `v2-mcb-2026` template the 14 machine fields are `date_of_birth`,
   `form_date`, `account_type`, `account_type_2`, `account_type_3`, `currency`, `gender`,
   `marital_status`, `nationality`, `education`, `occupation`, `source_of_income`,
@@ -124,7 +144,7 @@ Warnings are explicit rather than silent and field-scoped where applicable:
 `page_frame_not_detected`, `page_orientation_suspect`, `page_orientation_unverified`,
 `<field>_invalid`, `<field>_incomplete`, `<field>_ambiguous`, `digit_gap:<field>`,
 `digit_count_below_minimum:<field>`, `digit_count_above_maximum:<field>`,
-`digit_count_out_of_range:<field>` and `digit_low_confidence:<field>`.
+`digit_count_out_of_range:<field>` and `digit_low_confidence:<field>` and `handwriting_suggested:<field>`.
 A feature-aligned photo reports `image.page.method = "feature_homography"` with no page
 warning; its fields have confidence `< 0.75` so the backend adds `low_confidence_read`.
 
@@ -152,6 +172,29 @@ no training in deployment). Saved metadata: MNIST test accuracy 0.9770 and
 `font_pool_accuracy` 0.99975 — the latter is accuracy on the synthetic font pool used
 during training, not a held-out real-handwriting/generalisation measure.
 `DigitClassifier` only reads the artifact.
+
+## Active models and registry (D50/D51)
+
+`models/registry.json` is authoritative for the active digit, checkbox calibration and
+handwriting artifacts. `pipeline.model_registry verify` checks every registered file
+SHA-256 and active entry; `resolve_active_path(kind)` verifies and returns the active
+artifact. Offline CLI:
+
+```powershell
+..\.venv\Scripts\python.exe -m pipeline.model_registry list
+..\.venv\Scripts\python.exe -m pipeline.model_registry verify
+..\.venv\Scripts\python.exe -m pipeline.model_registry register --kind handwriting --file models/candidate.npz --version v2
+..\.venv\Scripts\python.exe -m pipeline.model_registry approve handwriting_candidate
+..\.venv\Scripts\python.exe -m pipeline.model_registry rollback --kind handwriting
+```
+
+`tools/train_handwriting_model.py` trains the synthetic-font bootstrap and optionally
+fine-tunes from an approved D50 export (`--pool approved.zip`). It never runs at runtime
+and never reads the D20 corpus. `tools/retrain_digit_model.py --export approved.zip`
+writes a candidate digit `.npz` with a frozen form-grouped holdout;
+`tools/calibrate_checkbox.py` writes a calibration candidate JSON. None promotes a model
+automatically. Real handwriting accuracy and calibration remain unmeasured until
+labelled production samples exist.
 
 ## Evaluation harness (D28)
 
@@ -187,6 +230,10 @@ From `ai-engine/`:
 ..\.venv\Scripts\python.exe -m pipeline path\to\form.png
 ..\.venv\Scripts\python.exe tools\synthetic_form.py --blank --output preview.png
 ..\.venv\Scripts\python.exe tools\train_digit_model.py --data-dir <mnist gz dir>
+..\.venv\Scripts\python.exe tools\train_handwriting_model.py
+..\.venv\Scripts\python.exe tools\retrain_digit_model.py --export approved.zip
+..\.venv\Scripts\python.exe tools\calibrate_checkbox.py --export approved.zip
+..\.venv\Scripts\python.exe -m pipeline.model_registry verify
 ```
 
 The repository-wide gate runner is `..\.venv\Scripts\python.exe ..\scripts\qa.py`

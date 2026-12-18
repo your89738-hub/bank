@@ -1,4 +1,4 @@
-"""Orchestration: preprocess a form, read allowed fields and assemble the D48 shape."""
+"""Orchestration: preprocess a form, read allowed fields and assemble the D48/D51 shape."""
 
 from __future__ import annotations
 
@@ -9,16 +9,26 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+from PIL import Image
+
 from pipeline.checkbox import read_checkbox_group
 from pipeline.digits import (
     DigitClassifier,
     DigitFieldReading,
     read_digit_field,
 )
+from pipeline.handwriting import (
+    HANDWRITING_FIELDS,
+    MIN_SUGGESTION_CONFIDENCE,
+    HandwritingRecognizer,
+    active_recognizer,
+    read_handwriting_field,
+)
 from pipeline.preprocess import preprocess_image
 from pipeline.template import Box, FieldDef, FormTemplate, load_template
 
-ENGINE_VERSION = "openflow-ai-0.6.0"
+ENGINE_VERSION = "openflow-ai-0.7.0"
 
 # Page-level warnings that mean the canonical warp cannot be trusted: machine
 # values are withheld (evidence is still recorded for diagnostics) under D46.
@@ -124,6 +134,26 @@ def _default_template() -> FormTemplate:
 @lru_cache(maxsize=1)
 def _default_classifier() -> DigitClassifier:
     return DigitClassifier()
+
+
+@lru_cache(maxsize=1)
+def _default_handwriting() -> HandwritingRecognizer:
+    return active_recognizer()
+
+
+@lru_cache(maxsize=4)
+def _load_reference_gray(path_str: str) -> np.ndarray | None:
+    try:
+        with Image.open(path_str) as image:
+            return np.asarray(image.convert("L"), dtype=np.uint8)
+    except (OSError, ValueError):
+        return None
+
+
+def _template_reference(template: FormTemplate) -> np.ndarray | None:
+    if template.reference_image is None:
+        return None
+    return _load_reference_gray(str(template.reference_image))
 
 
 def _resolve_template(template: FormTemplate | str | Path | None) -> FormTemplate:
@@ -286,6 +316,8 @@ def _extract_template_fields(
     alignment: float,
     warnings: list[str],
     evidence: dict[str, Any],
+    handwriting: HandwritingRecognizer | None,
+    reference: np.ndarray | None,
 ) -> tuple[dict[str, Any], dict[str, float | None], dict[str, str | None]]:
     fields: dict[str, Any] = {name: None for name in FIELD_ORDER}
     confidence: dict[str, float | None] = {name: None for name in FIELD_ORDER}
@@ -295,7 +327,26 @@ def _extract_template_fields(
 
     for name, field in template.fields.items():
         if field.kind == "manual":
-            evidence[name] = {"kind": "manual", "note": "human-entered (D18)"}
+            evidence[name] = {
+                "kind": "manual",
+                "note": "human-entered; optional local suggestion (D18/D51)",
+            }
+            if handwriting is not None and name in HANDWRITING_FIELDS:
+                reading = read_handwriting_field(
+                    canonical,
+                    field,
+                    handwriting,
+                    reference=reference,
+                )
+                if (
+                    reading is not None
+                    and reading.text
+                    and reading.confidence >= MIN_SUGGESTION_CONFIDENCE
+                ):
+                    fields[name] = reading.text
+                    confidence[name] = round(reading.confidence * alignment, 4)
+                    warnings.append(f"handwriting_suggested:{name}")
+                    evidence[name]["handwriting"] = reading.as_dict()
             continue
         if name in _NRC_GROUPS:
             json_name = _NRC_GROUPS[name]
@@ -368,16 +419,22 @@ def extract_form(
     *,
     template: FormTemplate | str | Path | None = None,
     classifier: DigitClassifier | None = None,
+    handwriting: HandwritingRecognizer | None = None,
 ) -> ExtractionResult:
     """Run the local extraction pipeline on one form image.
 
     Returns all 45 D48 field keys with ``None`` for fields that are human-entered,
-    uploader-owned or absent from the template, and per-field confidence. The engine
-    never writes to the database and never calls RPA.
+    uploader-owned or absent from the template, and per-field confidence. Selected manual
+    text fields may carry a D51 handwriting suggestion for mandatory human verification.
+    The engine never writes to the database and never calls RPA.
     """
     started = time.perf_counter()
     resolved_template = _resolve_template(template)
     resolved_classifier = classifier if classifier is not None else _default_classifier()
+    resolved_handwriting = (
+        handwriting if handwriting is not None else _default_handwriting()
+    )
+    reference = _template_reference(resolved_template)
     page = preprocess_image(source, resolved_template)
     preprocessed_at = time.perf_counter()
 
@@ -399,6 +456,8 @@ def extract_form(
         alignment,
         read_warnings,
         evidence,
+        resolved_handwriting,
+        reference,
     )
 
     # When the page frame/orientation is unreliable no machine value is returned;

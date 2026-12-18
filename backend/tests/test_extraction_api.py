@@ -147,7 +147,7 @@ def test_owner_extracts_form_into_a_validated_draft(
     body = response.json()
     assert body["form_id"] == FORM_ID
     assert body["attempt"] == 1
-    assert body["engine_version"] == "openflow-ai-0.6.0"
+    assert body["engine_version"] == "openflow-ai-0.7.0"
     assert body["template_version"] == "v1-provisional"
     assert "evidence" not in body
     fields = body["fields"]
@@ -189,7 +189,7 @@ def test_owner_extracts_form_into_a_validated_draft(
     assert detail["attempt"] == 1
     assert detail["validation_passed"] is False
     assert detail["template_version"] == "v1-provisional"
-    assert detail["engine_version"] == "openflow-ai-0.6.0"
+    assert detail["engine_version"] == "openflow-ai-0.7.0"
     assert detail["issue_count"] == 3
     assert detail["missing_fields"] == ["full_name", "nrc_number", "address"]
     audit_text = str(detail)

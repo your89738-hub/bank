@@ -2,7 +2,7 @@
 
 **Status:** Authoritative specification — dictated by the product owner.
 **Documented:** 2026-11-27
-**Revision:** v2.15 (2026-12-18 - D49: local real-photo feature alignment fallback)
+**Revision:** v2.16 (2026-12-18 - D50/D51: consent training pool, local handwriting suggestions and model registry)
 **Rule of this document:** This file is the reference every later change must match.
 Phase 1 began on 2026-12-14 (D29). Before that, the repository contained only this
 specification and the Flask/Bootstrap visual sample (D2), which is not the target
@@ -34,7 +34,7 @@ implementation.
 | D15 | **Dead controls are deleted, not reproduced (closes Q16).** Any interactive control with no backend behaviour behind it is removed rather than carried as decoration. The workflow strip stays as a non-interactive status display, and "View all" becomes a working link to the user's own full list. | 2026-12-07 |
 | D16 | **Verification screen is designed from the §5 flow (closes Q15).** D8 is lifted for the step-8 screen only. It is designed from the workflow: scanned page beside the fields of §6.1 (eight originally; 45 under D48), per-field confidence, accept/reject/correct, then save. The rest of the UI still follows the sample. | 2026-12-07 |
 | D17 | **The form corpus comes from anonymised real forms (closes the source half of Q9).** Forms are collected with customer consent and stripped of identifying fields before use. Under D18 the corpus is used for **evaluation/regression**, not training; D20 fixes its size. | 2026-12-07 |
-| D18 | **Structured-form extraction, no handwriting model (resolves R2, closes Q8).** OpenCV locates the form's field boxes. Recognition is limited to digits, checkboxes and a fixed vocabulary (branch, account type); full name and address are entered or corrected by the user. No Burmese handwriting model is trained. Human verification (§5 step 8) stays mandatory. | 2026-12-07 |
+| D18 | **Structured-form extraction, no handwriting model (resolves R2, closes Q8).** OpenCV locates the form's field boxes. Recognition is limited to digits, checkboxes and a fixed vocabulary (branch, account type); full name and address are entered or corrected by the user. No Burmese handwriting model is trained. **Amended by D51 (2026-12-18):** selected manual text fields may receive local Burmese handwriting suggestions with mandatory human verification; the rest of D18 stays in force. Human verification (§5 step 8) stays mandatory. | 2026-12-07 |
 | D19 | **Target repository tree approved (closes Q6).** The monorepo is split into `docs/`, `frontend/`, `backend/`, `ai-engine/`, `rpa/`, `infra/`, `ui-reference/` and `scripts/`. This is the Phase 1 build target; no folders are created until implementation starts. | 2026-12-07 |
 | D20 | **Evaluation corpus size fixed (closes Q9).** 200 anonymised forms, 50 per branch, reviewed by two people; 20% are double-labelled to measure agreement. The corpus is for evaluation/regression under D18, not training. | 2026-12-07 |
 | D21 | **Volume target fixed (closes R4).** The design target is 300 forms/day, with the sample's 286-form day as the reference. The §7.3 CPU calculation stands as a conservative bound; structured extraction (D18) should cost less per form. | 2026-12-07 |
@@ -67,6 +67,8 @@ implementation.
 | D47 | **Quality gates, coverage and CI.** Repository-wide QA hardening after a QA audit: Ruff clean for backend, ai-engine, rpa and scripts; pytest coverage floor of 80% for backend (`app`), ai-engine (`pipeline`) and the RPA portal adapter (`bank_portal`), with pytest-cov in the backend dev extras; frontend Vitest unit tests for formatting and API-wrapper behaviour, strict TypeScript production build and mocked Playwright E2E; one cross-platform gate runner `scripts/qa.py` and GitHub Actions CI (Python 3.11 and Node 24 jobs) enforcing these gates plus a tracked-file guard against `.env`/key/selector/coverage/Playwright artifacts. Not covered: real-stack E2E (Atlas/Docker/Redis/MinIO/live RPA), a frontend coverage threshold, and the D20/D28 real-form corpus. Full record: `docs/decisions/D47-quality-gates.md`. | 2026-12-17 |
 | D48 | **M CB real form field extension.** The supplied blank pages 01 and 04 of the bank's real M CB individual account-opening form expand the D10 contract from eight to 45 ordered fields (original eight first, then `form_date`, `currency`, `product_name`, `account_type_2`, `account_type_3`, `father_name`, `gender`, `marital_status`, `nationality`, `email`, `passport_number`, `passport_expiry_place`, `visa_expiry_date`, `education`, `permanent_address`, `occupation`, `sector`, `company_name`, `designation`, `source_of_income`, `estimated_annual_income`, `minor_name`, `minor_nrc`, `minor_date_of_birth`, `minor_relationship`, `nominee_name`, `nominee_account_number`, `nominee_nrc`, `nominee_mobile`, `nominee_address`, `nominee_relationship`, `introducer_name`, `introducer_nrc`, `introducer_account_number`, `introducer_2_name`, `introducer_2_nrc`, `introducer_2_account_number`). The real template (`ai-engine/models/template_mcb_v2.json`, version `v2-mcb-2026`, with blank reference image) becomes the default alongside the retained `v1-provisional` fixture; it has 43 template fields and omits branch and initial deposit. `AccountType` gains `Call`; fixed vocabularies are added for currency, gender, marital status, nationality, education, occupation, source of income and estimated annual income. The 14 machine-read fields are `date_of_birth`, `form_date`, `account_type`, `account_type_2`, `account_type_3`, `currency`, `gender`, `marital_status`, `nationality`, `education`, `occupation`, `source_of_income`, `estimated_annual_income` and `minor_date_of_birth`; `phone_number` and `initial_deposit` are machine-capable only for `v1-provisional`. The engine extracts generically by template field kind, emits all 45 keys plus field-scoped warnings and keeps D46 withholding/evidence. Backend parsing requires all 45 keys, rejects human-field confidence and non-provisional phone/deposit values, assembles branch from the uploader, requires `full_name`, `nrc_number`, `phone_number`, `address`, `date_of_birth` and `account_type` for `passed`, treats `initial_deposit` and the 37 extended fields as optional, and suppresses missing-NRC-digit warnings on the real template. PII encryption/masking, verification logs, re-encryption helpers, reports and the UI cover the extended shape; reports keep the machine-field accuracy proxy separate from D28. Real-form accuracy is **not** claimed: only blank pages were supplied; anonymised filled samples and pages 02–03 are still required. Full record: `docs/decisions/D48-mcb-form-extension.md`. | 2026-12-18 |
 | D49 | **Local real-photo feature alignment fallback (refines D46).** Primary contour page-frame detection and 4-shift thumbnail orientation matching remain unchanged; when they emit an unreliable-page warning and the template reference image is available, `pipeline/preprocess.py` attempts a local OpenCV SIFT homography fallback (input capped to 1400 px for matching, ≤5000 features, ratio 0.75, 5 px RANSAC; requires ≥24 good matches, ≥40 inliers, ≥25% inlier ratio, invertible homography, convex projected page covering 0.15–3.0× image area with ≥50% page / ≥15% image overlap, and ≥0.25 reference thumbnail correlation). Success reports `image.page.method = "feature_homography"`, projected corners/area ratio and `orientation_correlation`, with `orientation_shift`/`orientation_margin` null; alignment confidence is clamped to 0.55–0.74, deliberately below the 0.75 low-confidence threshold, so every feature-derived field is flagged `low_confidence_read` and highlighted for mandatory human verification. Failure preserves the original D46 detection/warp/warning and value-withholding fail-safe. Output stays the same 45 D48 fields, D18 recognition boundary, evidence/field-warning handling and local-only/no-external-API rules; engine/template versions and backend schema unchanged. Synthetic photo fixtures cover perspective, rotation/crop, unrelated-image rejection and backend adapter parsing; two user-supplied real photos were smoke-tested only in temp outside the repo and deleted. **Real-form accuracy remains unmeasured (D20/D28 pending).** Full record: `docs/decisions/D49-real-photo-feature-alignment.md`. | 2026-12-18 |
+| D50 | **Consent-gated local training pool.** `POST /api/forms?filename=...&training_consent=true|false` records explicit per-form opt-in (default false) on `bank_forms`/`FormRow`; the Uploads UI adds an unchecked consent checkbox and `DELETE /api/forms/{form_id}/training-consent` lets the owner withdraw and hard-delete that form's samples (admins get 403, other users 404). `training_samples` is the documented 11th collection and explicit hard-delete exception to D31 (consent withdrawal, admin erasure and retention expiry delete rows; default 180 days). Capture runs only after approval of a consented form, best-effort (never blocks approval; rejections never capture): local engine crops configured boxes for D51 handwriting fields, checkbox selections and single-digit provisional fields; labels/crops are encrypted with AES-256-GCM binary `encb:v1:` ciphertext bound to `training.label.<field>`/`training.crop.<field>`, size/count capped and duplicates skipped. Administrator-only `/api/training` stats/list/review/purge/erase/export routes review `pending -> approved|rejected`; only approved non-expired samples export as a ZIP manifest+crops with `Cache-Control: no-store`. Audit actions add non-PII `training`/`model` values; labels, crops and PII never enter audit details or list responses. The pool is strictly separate from the D17/D20/D26 evaluation corpus, which is never used for training; no real samples are committed. Full record: `docs/decisions/D50-consent-training-pool.md`. | 2026-12-18 |
+| D51 | **Local Burmese handwriting suggestions and model registry (amends D18).** Selected manual text fields (15: `full_name`, `address`, `father_name`, `product_name`, `permanent_address`, `sector`, `company_name`, `designation`, `minor_name`, `minor_relationship`, `nominee_name`, `nominee_address`, `nominee_relationship`, `introducer_name`, `introducer_2_name`) may receive local Burmese handwriting suggestions; NRC, phone, e-mail, numbers and digit/checkbox fields remain excluded. The engine compares each selected field ROI with the blank template reference to isolate added ink, runs a NumPy-only recognizer (line height 32, sliding 16x32 windows stride 8, MLP + greedy collapse decode, `handwriting_line_v1.npz`) and emits value/confidence only with `handwriting_suggested:<field>`; backend validation accepts manual values only with that warning for listed fields, emits `handwriting_suggested` + `human_verification_required`, and keeps the existing `< 0.75` `low_confidence_read` rule. Human verification stays mandatory; no auto-approval. Engine version is `openflow-ai-0.7.0`. `models/registry.json` and `pipeline/model_registry.py` track active/candidate/shadow/archived models by kind with SHA-256 integrity and offline `list|verify|register|approve|rollback` CLI; digit, checkbox calibration (`checkbox_calibration_v1.json`, D46 defaults) and handwriting active paths resolve through the registry. Offline tools retrain digits from approved D50 exports with a frozen form-grouped holdout and calibrate checkbox thresholds; training never runs at runtime and never uses the D20 corpus. The shipped handwriting model is bootstrapped from synthetic Myanmar fonts (Pillow `raqm=False`) and may be fine-tuned from approved pool exports: **real handwriting accuracy is not claimed** until labelled production samples are measured; D28 remains unset and real-form corpus measurement pending. Full record: `docs/decisions/D51-local-handwriting-suggestions.md`. | 2026-12-18 |
 
 ### Current repository layout (after D4/D5)
 
@@ -188,6 +190,7 @@ consequences, both now settled:
 - Maintain audit logs for important actions.
 - Use soft deletion or archival rather than permanent deletion.
 - Encrypt sensitive customer data.
+- **D50 exception to D31:** `training_samples` is the explicitly documented hard-delete collection: owner consent withdrawal, administrator erasure and retention expiry delete rows instead of setting `deleted_at`; labels/crop bytes are encrypted with type/field-bound AAD and are excluded from audit details and list responses. The pool is separate from the D17/D20/D26 evaluation corpus and requires explicit per-form consent before capture.
 - **D11 note:** because a General User sees only their own records, the masking rule now applies
   to any surface where a non-owner can see a record (e.g. admin support views). The earlier
   §4.1 "view all users' records" clause is superseded and Q4 is closed.
@@ -207,18 +210,15 @@ The AI processing must run locally without calling external AI APIs.
 | 1 | User uploads a handwritten bank form | Frontend |
 | 2 | FastAPI receives the uploaded file | Backend |
 | 3 | OpenCV preprocesses the image and locates the field boxes of the single form template (D27) | Local AI engine |
-| 4 | Digits, checkboxes and fixed-vocabulary values are recognised (no Burmese handwriting model, D18) | Local AI engine |
-| 5 | Values are assembled per field; full name and address are entered or corrected by the user | Local AI engine / Frontend |
+| 4 | Digits, checkboxes and fixed-vocabulary values are recognised; selected manual fields may get a local Burmese handwriting suggestion for human review (D18 amended by D51) | Local AI engine |
+| 5 | Values are assembled per field; full name, address and other free text are entered or corrected by the user, optionally pre-filled from a D51 suggestion | Local AI engine / Frontend |
 | 6 | Python validation checks extracted fields | Backend |
 | 7 | Confidence scores are calculated (field detection + recognition) | Local AI engine |
 | 8 | User verifies and corrects the extracted data | Frontend (human) |
 | 9 | Approved information is saved to MongoDB Atlas | Backend |
 | 10 | RPA processes approved information | RPA worker |
 
-> **Note (D18 amendment):** the pipeline does not train a Myanmar handwriting model. OpenCV
-> locates the field boxes; only digits, checkboxes and a fixed vocabulary (the template's
-> checkbox groups, D48) are recognised. Full name and address are entered or corrected by the user at step 8. Accuracy
-> is still evaluated on actual bank form samples.
+> **Note (D18 as amended by D51):** a compact local Burmese handwriting recognizer may suggest values for 15 selected manual text fields, always flagged `handwriting_suggested:<field>` and requiring mandatory human verification. NRC, phone, e-mail, number fields and all digit/checkbox fields remain machine-only under D18. No external cloud AI API is used; the D17/D20 evaluation corpus is never used for training. Real handwriting accuracy is not claimed until labelled production samples are measured.
 
 ### Form template and evaluation gate (D27, D28)
 
@@ -253,8 +253,11 @@ MongoDB Atlas is used with the following collections:
 | 8 | `rpa_logs` | RPA execution results (§5 step 10, §3 RPA report) |
 | 9 | `audit_logs` | important user actions (§4.3, §8); reviewed by the admin (§4.2) |
 | 10 | `notifications` | system notices; the event list is still to be defined, so the bell stays deleted until it exists (D15) |
+| 11 | `training_samples` | explicit-consent training samples (D50): encrypted labels/crops, moderation status, retention expiry; explicit hard-delete exception to D31 (not for the D20 evaluation corpus) |
 
 Schema conventions — identifiers, timestamps, soft delete, index rules and the money/status
+**D50 collection note:** `training_samples` is the explicitly documented hard-delete exception to D31 (consent withdrawal, admin erasure and retention expiry physically delete rows); all other collections keep soft deletion. Labels/crops are encrypted with field-bound AAD and audit details never contain them or PII.
+
 types — are recorded in D31. The machine-readable definitions live in
 `backend/app/core/schema.py` and are applied by `scripts/init-db.py`; this table remains the
 authority for *what* each collection is for.
@@ -264,18 +267,17 @@ authority for *what* each collection is for.
 D10 fixed the original eight-field list; D48 extends it to the complete 45-field M CB form
 contract. `customers` stores the verified values; `extracted_data` stores the same fields
 with a per-field confidence score (§5 step 7). `bank_forms` keeps the source image that
-produced them. "Source" reflects D18 — only digits, checkboxes and a fixed vocabulary
-are machine-recognised; free text is entered or corrected by the user.
+produced them. "Source" reflects D18 as amended by D51 — only digits, checkboxes and a fixed vocabulary are machine-recognised by default; 15 selected free-text fields may receive a local handwriting suggestion that requires mandatory human verification (D51); all other free text is entered or corrected by the user.
 
 The original eight fields remain first and unchanged in name:
 
 | # | Field | Type / allowed values | Source |
 |---|-------|----------------------|--------|
-| 1 | `full_name` | text | entered/corrected by the user (D18) |
+| 1 | `full_name` | text | entered/corrected by the user; local suggestion possible with warning (D18, D51) |
 | 2 | `nrc_number` | text | on provisional: digit groups recognised + letters entered; on v2: entered/corrected by user (D18) |
 | 3 | `date_of_birth` | date | digit recognition (D18) |
 | 4 | `phone_number` | text | provisional: digit recognition; v2: entered/corrected by user |
-| 5 | `address` | text | entered/corrected by the user (D18) |
+| 5 | `address` | text | entered/corrected by the user; local suggestion possible with warning (D18, D51) |
 | 6 | `branch` | Meiktila / Mandalay / Yangon / Naypyidaw | fixed to the uploading user's branch, not read from the form (D13) |
 | 7 | `account_type` | Savings / Current / Call | checkbox / fixed-vocabulary recognition (D18, D48) |
 | 8 | `initial_deposit` | number (MMK), optional | provisional: digit recognition; absent on v2 |
@@ -298,7 +300,7 @@ The 37 D48 extended fields, in contract order, are:
 `introducer_account_number`, `introducer_2_name`, `introducer_2_nrc`,
 `introducer_2_account_number` (text). All 37 are optional; machine values may be `null`
 when not read. The exact machine-readable list, order, vocabularies and labels live in
-`backend/app/models/fields.py` and the two AI templates.
+`backend/app/models/fields.py` and the two AI templates. Under D51 the 15 selected manual text fields (`full_name`, `address`, `father_name`, `product_name`, `permanent_address`, `sector`, `company_name`, `designation`, `minor_name`, `minor_relationship`, `nominee_name`, `nominee_address`, `nominee_relationship`, `introducer_name`, `introducer_2_name`) may also carry a local handwriting suggestion and confidence, always with `handwriting_suggested:<field>` / `human_verification_required` warnings; the user must verify every suggestion and all other manual fields remain user-entered.
 
 ### 6.2 Field automation matrix (D18, extended by D48)
 
@@ -308,14 +310,13 @@ template (D27); accuracy is judged by the measurement rule in §5 (D28).
 
 | Field group | Machine step | Human step at §5 step 8 |
 |-------------|--------------|--------------------------|
-| `full_name`, `address`, names/IDs/contact/employment/nominee/introducer free text | none | type or correct |
+| `full_name`, `address`, names/IDs/contact/employment/nominee/introducer free text | selected 15 text fields: local handwriting suggestion with low-confidence flag (D51); all others none | type/verify or correct every suggestion |
 | `nrc_number` | provisional: digit groups; v2: none | type/confirm and correct digits |
 | `bank` digits (`date_of_birth`, `form_date`, `minor_date_of_birth`); `phone_number`/`initial_deposit` on provisional only | recognise digits | correct if misread |
 | fixed-vocabulary checkboxes (account types, currency, gender, marital status, nationality, education, occupation, source of income, estimated annual income) | read checkbox / vocabulary | correct if needed |
 | `branch` | taken from uploader profile (D13) | displayed read-only |
 
-If a Burmese recognition model is ever added (path D in §7.4.2, currently excluded), the
-free-text rows would become automatic; until then they stay manual.
+D51 amends D18 only for the selected 15 text fields: suggestions are local-only proposals flagged for mandatory human verification, and the D17/D20 evaluation corpus is never used for training. Real handwriting accuracy remains unmeasured.
 
 ---
 
@@ -326,7 +327,7 @@ free-text rows would become automatic; until then they stay manual.
 | Frontend | React.js + TypeScript |
 | Backend | Python + FastAPI |
 | Database | MongoDB Atlas |
-| Local AI Engine | OpenCV + digit/checkbox/vocabulary recognition (PaddleOCR or an equivalent lightweight model for Latin digits and printed text); no TrOCR/Burmese handwriting model under D18 |
+| Local AI Engine | Local OpenCV + NumPy digit/checkbox/vocabulary recognition, active model registry (SHA-256) and a compact local Burmese handwriting line recognizer for selected manual text fields with mandatory human verification (D18 amended by D51); no external cloud AI API |
 | Task Processing | Celery + Redis |
 | RPA | Python + Playwright |
 | File Storage | MinIO / S3-compatible storage |

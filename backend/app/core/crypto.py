@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from app.core.config import settings
 
 PREFIX = "enc:v1:"
+BYTES_PREFIX = "encb:v1:"
 NONCE_BYTES = 12
 KEY_BYTES = 32
 MAX_VALUE_LENGTH = 1000
@@ -91,6 +92,36 @@ class FieldCipher:
             raise DecryptionError("ciphertext failed authentication") from exc
         return plaintext.decode("utf-8")
 
+    def encrypt_bytes(self, context: str, value: bytes) -> str:
+        """Encrypt binary data (D50 training crops) bound to a type/field context."""
+        if not isinstance(value, (bytes, bytearray, memoryview)):
+            raise TypeError("only bytes can be encrypted as binary")
+        if not isinstance(context, str) or not context.strip():
+            raise ValueError("binary encryption context is required")
+        nonce = os.urandom(NONCE_BYTES)
+        ciphertext = self._aead.encrypt(
+            nonce, bytes(value), context.encode("utf-8")
+        )
+        return (
+            f"{BYTES_PREFIX}{base64.b64encode(nonce).decode('ascii')}"
+            f":{base64.b64encode(ciphertext).decode('ascii')}"
+        )
+
+    def decrypt_bytes(self, context: str, value: str) -> bytes:
+        if not is_encrypted_bytes(value):
+            raise DecryptionError("value is not encrypted bytes")
+        body = value[len(BYTES_PREFIX) :]
+        try:
+            nonce_b64, ciphertext_b64 = body.split(":", 1)
+            nonce = base64.b64decode(nonce_b64, validate=True)
+            ciphertext = base64.b64decode(ciphertext_b64, validate=True)
+        except Exception as exc:
+            raise DecryptionError("binary ciphertext is malformed") from exc
+        try:
+            return self._aead.decrypt(nonce, ciphertext, context.encode("utf-8"))
+        except InvalidTag as exc:
+            raise DecryptionError("binary ciphertext failed authentication") from exc
+
     def encrypt_or_none(self, field: str, value: str | None) -> str | None:
         return None if value is None else self.encrypt(field, value)
 
@@ -100,6 +131,10 @@ class FieldCipher:
 
 def is_encrypted(value: object) -> bool:
     return isinstance(value, str) and value.startswith(PREFIX)
+
+
+def is_encrypted_bytes(value: object) -> bool:
+    return isinstance(value, str) and value.startswith(BYTES_PREFIX)
 
 
 @lru_cache

@@ -108,6 +108,16 @@ describe('api client', () => {
     expect(new Headers(init?.headers).get('Content-Type')).toBeNull()
   })
 
+  it('adds training_consent only when the uploader opts in', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ form_id: 'FRM-1' }))
+    const file = new File(['image-bytes'], 'scan 1.png', { type: 'image/png' })
+
+    await api.uploadForm(file, true)
+
+    const [path] = fetchMock.mock.calls[0] ?? []
+    expect(path).toBe('/api/forms?filename=scan+1.png&training_consent=true')
+  })
+
   it('clears the token and calls the unauthorized handler on 401', async () => {
     setToken('expired-token')
     const handler = vi.fn()

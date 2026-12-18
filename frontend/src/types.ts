@@ -32,6 +32,8 @@ export type AuditAction =
   | 'user_manage'
   | 'export'
   | 'rpa'
+  | 'training'
+  | 'model'
 
 export const BRANCHES: Branch[] = ['Meiktila', 'Mandalay', 'Yangon', 'Naypyidaw']
 
@@ -112,6 +114,7 @@ export type FormRow = {
   owner_name: string | null
   created_at: string
   duplicate: boolean
+  training_consent: boolean
 }
 
 export type IssueSeverity = 'error' | 'warning'
@@ -346,6 +349,8 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   user_manage: 'Account',
   export: 'Export',
   rpa: 'RPA',
+  training: 'Training',
+  model: 'Model',
 }
 
 export type RpaStatus = 'queued' | 'running' | 'succeeded' | 'failed'

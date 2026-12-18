@@ -125,6 +125,27 @@ MACHINE_FIELDS = (
 )
 PROVISIONAL_TEMPLATE_VERSION = "v1-provisional"
 PROVISIONAL_MACHINE_FIELDS = ("phone_number", "initial_deposit")
+
+# D51: selected free-text fields may receive a local Burmese handwriting suggestion.
+# NRC, phone, e-mail, passport/account numbers and other digit/enum fields stay
+# excluded because they have format rules or are machine-read as digits/checkboxes.
+HANDWRITING_FIELDS = (
+    "full_name",
+    "address",
+    "father_name",
+    "product_name",
+    "permanent_address",
+    "sector",
+    "company_name",
+    "designation",
+    "minor_name",
+    "minor_relationship",
+    "nominee_name",
+    "nominee_address",
+    "nominee_relationship",
+    "introducer_name",
+    "introducer_2_name",
+)
 CONFIDENCE_FIELDS = frozenset(MACHINE_FIELDS) | frozenset(PROVISIONAL_MACHINE_FIELDS) | {
     "nrc_number"
 }
@@ -256,6 +277,12 @@ def is_machine_capable(field: str, template_version: str) -> bool:
     )
 
 
+def is_handwriting_capable(field: str, template_version: str) -> bool:
+    """D51: a manual text field that may carry a machine suggestion for human review."""
+    del template_version  # the contract applies to both template versions
+    return field in HANDWRITING_FIELDS
+
+
 __all__ = [
     "ACCOUNT_TYPE_FIELDS",
     "CONFIDENCE_FIELDS",
@@ -267,11 +294,13 @@ __all__ = [
     "FIELD_KEYS",
     "FIELD_LABELS",
     "FIELD_ORDER",
+    "HANDWRITING_FIELDS",
     "MACHINE_FIELDS",
     "MASK_KINDS",
     "NON_ENCRYPTED_FIELDS",
     "PASSING_REQUIRED_FIELDS",
     "PROVISIONAL_MACHINE_FIELDS",
     "PROVISIONAL_TEMPLATE_VERSION",
+    "is_handwriting_capable",
     "is_machine_capable",
 ]

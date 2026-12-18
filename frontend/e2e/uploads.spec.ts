@@ -79,6 +79,26 @@ test('uploads a scan, extracts a draft, and approves it into a customer', async 
   expect(api.customers).toHaveLength(1)
   expect(api.customers[0]?.customer_id).toBe(CUSTOMER_ID)
   expect(api.customers[0]?.initial_deposit).toBeNull()
+  expect(api.forms[0]?.training_consent).toBe(false)
+})
+
+test('opts an upload into the local training pool only when the checkbox is checked', async ({
+  page,
+}) => {
+  const api = await installMockApi(page, { user: CLERK })
+  await seedSession(page)
+  await page.goto('/#/forms')
+
+  const consent = page.getByLabel('Allow this scan in the local training pool (optional)')
+  await expect(consent).not.toBeChecked()
+  await consent.check()
+  await page.locator('input[type="file"]').setInputFiles(SCAN)
+  await expect(page.getByText('uploaded and extracted (attempt 1)')).toBeVisible()
+
+  expect(api.forms[0]?.training_consent).toBe(true)
+  await expect(consent).not.toBeChecked()
+  await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
+  await expect(page.getByRole('dialog')).toContainText('Consent given')
 })
 
 test('rejects an upload after confirmation and creates no customer', async ({ page }) => {

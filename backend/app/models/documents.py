@@ -25,6 +25,7 @@ from app.models.enums import (
     RecordStatus,
     RpaStatus,
     StageState,
+    TrainingSampleStatus,
     UserRole,
 )
 from app.models.extraction import NrcDigits, ValidationReport
@@ -88,6 +89,8 @@ class BankForm(DocumentMeta):
     bucket: str = Field(min_length=1, max_length=63)
     object_key: str = Field(min_length=1, max_length=512)
     status: RecordStatus = RecordStatus.DRAFT
+    # D50: explicit opt-in on upload; default false for legacy rows.
+    training_consent: bool = False
 
 
 class ExtractedData(DocumentMeta):
@@ -171,6 +174,28 @@ class RpaLog(DocumentMeta):
     finished_at: datetime | None = None
 
 
+class TrainingSample(DocumentMeta):
+    """One consent-gated, encrypted training sample (D50).
+
+    This is the explicit hard-delete exception to D31: owner withdrawal, retention
+    expiry and admin erasure remove the row instead of setting `deleted_at`. Labels and
+    crop bytes are encrypted with type/field-bound AAD; metadata stays queryable.
+    """
+
+    sample_id: BusinessId
+    form_id: BusinessId
+    owner_id: ObjectIdStr
+    field: str = Field(min_length=1, max_length=80)
+    kind: str = Field(pattern=r"^(digit|checkbox|handwriting)$")
+    label_encrypted: str = Field(min_length=1)
+    crop_encrypted: str = Field(min_length=1)
+    crop_size_bytes: int = Field(gt=0)
+    status: TrainingSampleStatus = TrainingSampleStatus.PENDING
+    reviewer_id: ObjectIdStr | None = None
+    reviewed_at: datetime | None = None
+    expires_at: datetime
+
+
 # --- accountability and messaging --------------------------------------------------
 
 
@@ -211,6 +236,7 @@ __all__ = [
     "ProcessingStatus",
     "Role",
     "RpaLog",
+    "TrainingSample",
     "User",
     "VerificationLog",
     "utcnow",

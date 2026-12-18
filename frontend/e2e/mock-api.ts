@@ -198,6 +198,7 @@ export type MockOptions = {
 function makeFormRow(
   status: FormRow['status'] = 'draft',
   filename = 'account-opening.png',
+  trainingConsent = false,
 ): FormRow {
   return {
     id: '507f1f77bcf86cd799439021',
@@ -211,6 +212,7 @@ function makeFormRow(
     owner_name: CLERK.full_name,
     created_at: CREATED_AT,
     duplicate: false,
+    training_consent: trainingConsent,
   }
 }
 
@@ -231,7 +233,7 @@ function makeExtraction(
     warnings: [...(overrides.warnings ?? [])],
     validation: overrides.validation ?? { passed: true, issues: [], missing_fields: [] },
     template_version: 'v2-mcb-2026',
-    engine_version: 'openflow-ai-0.6.0',
+    engine_version: 'openflow-ai-0.7.0',
     attempt,
     image: {},
     field_boxes: {},
@@ -429,7 +431,8 @@ async function handle(route: Route, state: MockState): Promise<void> {
 
   if (path === '/api/forms' && method === 'POST') {
     const filename = url.searchParams.get('filename') ?? 'scan.png'
-    const row = makeFormRow('draft', filename)
+    const trainingConsent = url.searchParams.get('training_consent') === 'true'
+    const row = makeFormRow('draft', filename, trainingConsent)
     state.forms.unshift(row)
     await json(route, row, 201)
     return

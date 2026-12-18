@@ -8,6 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from pipeline.model_registry import RegistryError, resolve_active_path
 from pipeline.segmentation import InkResult, extract_ink_mask
 from pipeline.template import Box, FieldDef
 
@@ -73,7 +74,13 @@ class DigitClassifier:
     """Small 784-96-10 ReLU MLP evaluated with NumPy (no training at runtime)."""
 
     def __init__(self, path: str | Path | None = None) -> None:
-        source = Path(path) if path is not None else DEFAULT_MODEL_PATH
+        if path is not None:
+            source = Path(path)
+        else:
+            try:
+                source = resolve_active_path("digit")
+            except RegistryError as exc:
+                raise ModelError(f"digit model could not be resolved: {exc}") from exc
         if not source.is_file():
             raise ModelError(f"digit model not found: {source}")
         try:

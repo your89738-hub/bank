@@ -13,6 +13,7 @@ from app.api.dashboard import router as dashboard_router
 from app.api.forms import router as forms_router
 from app.api.reports import router as reports_router
 from app.api.rpa import router as rpa_router
+from app.api.training import router as training_router
 from app.api.users import router as users_router
 from app.api.verifications import router as verifications_router
 from app.core.config import settings
@@ -55,6 +56,7 @@ app.include_router(verifications_router, prefix=settings.api_prefix)
 app.include_router(rpa_router, prefix=settings.api_prefix)
 app.include_router(reports_router, prefix=settings.api_prefix)
 app.include_router(users_router, prefix=settings.api_prefix)
+app.include_router(training_router, prefix=settings.api_prefix)
 app.include_router(audit_router, prefix=settings.api_prefix)
 
 

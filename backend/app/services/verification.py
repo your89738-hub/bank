@@ -9,10 +9,13 @@ fixed to the uploader's profile (D13). Neither path triggers RPA (Phase 9).
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal
 
+import anyio
 from pydantic import BaseModel, ConfigDict
 
+from app.core.storage import StorageBackend
 from app.models.customer import CustomerFields, ExtractedFields
 from app.models.enums import PipelineStage, RecordStatus, StageState
 from app.models.fields import FIELD_ORDER
@@ -21,12 +24,16 @@ from app.services.customers import (
     CustomerRepository,
     CustomerRow,
 )
+from app.services.engine import ExtractionEngine
 from app.services.extractions import ExtractionRepository
 from app.services.forms import FormRepository, FormRow
+from app.services.training_pool import TrainingPoolRepository
 from app.services.users import UserPublic
 from app.services.verifications import VerificationRepository, VerificationRow
 
 Decision = Literal["approve", "reject"]
+
+logger = logging.getLogger(__name__)
 
 
 class VerificationError(Exception):
@@ -91,11 +98,20 @@ class VerificationService:
         customers: CustomerRepository,
         extractions: ExtractionRepository,
         verifications: VerificationRepository,
+        *,
+        storage: StorageBackend | None = None,
+        engine: ExtractionEngine | None = None,
+        training_pool: TrainingPoolRepository | None = None,
+        capture_enabled: bool = True,
     ) -> None:
         self._forms = forms
         self._customers = customers
         self._extractions = extractions
         self._verifications = verifications
+        self._storage = storage
+        self._engine = engine
+        self._training_pool = training_pool
+        self._capture_enabled = capture_enabled
 
     async def submit(
         self,
@@ -219,6 +235,7 @@ class VerificationService:
             PipelineStage.SAVE,
             message=f"customer {customer.customer_id}",
         )
+        await self._capture_training(viewer, form, fields)
         return VerificationOutcome(
             decision="approve",
             form=form.model_copy(update={"status": RecordStatus.APPROVED}),
@@ -226,6 +243,42 @@ class VerificationService:
             verification=log,
             attempt=None if extraction is None else extraction.attempt,
         )
+
+    async def _capture_training(
+        self,
+        viewer: UserPublic,
+        form: FormRow,
+        fields: CustomerFields,
+    ) -> None:
+        """D50 best-effort capture after approval; never fails the approval itself."""
+        if (
+            not form.training_consent
+            or not self._capture_enabled
+            or self._storage is None
+            or self._engine is None
+            or self._training_pool is None
+        ):
+            return
+        try:
+            file = await self._forms.get_file(viewer, form.form_id)
+            if file is None:
+                return
+            image = b"".join(
+                [chunk async for chunk in self._storage.stream(file.key)]
+            )
+            candidates = await anyio.to_thread.run_sync(
+                self._engine.capture_training_samples,
+                image,
+                fields.model_dump(mode="json"),
+            )
+            if candidates:
+                await self._training_pool.add_candidates(
+                    owner_id=viewer.id,
+                    form_id=form.form_id,
+                    candidates=candidates,
+                )
+        except Exception as exc:  # noqa: BLE001 - capture is strictly best-effort
+            logger.warning("training capture skipped: %s", type(exc).__name__)
 
     async def _reject(
         self, viewer: UserPublic, form: FormRow, note: str | None

@@ -1,15 +1,24 @@
 # Models
 
-Field-box definitions for the single form template (D27) live here, versioned with the
-template. Small local models or rule tables may also live here.
+Versioned local model artifacts and the single form template live here. The engine only
+loads the active artifact for each kind after SHA-256 verification; runtime never trains
+or edits the registry (A8, D18 as amended by D51, D50).
 
-No handwritten-script model is trained or shipped (D18). The runtime never trains.
+`registry.json` is the model registry for kinds `digit`, `checkbox` and `handwriting`.
+Each entry records file, version, status (`active`/`candidate`/`shadow`/`archived`),
+SHA-256 and metadata; approval/rollback history is appended by the offline CLI in
+`pipeline/model_registry.py`.
 
 | File | Contents |
 |------|----------|
-| `template_v1.json` | Single form template `v1-provisional`: canonical 1000×1414 page, printed page frame, required `reference_image` (`template_v1_preview.png`), field/cell boxes for `full_name`, `nrc_township` (2 cells), `nrc_serial` (6 cells), `date_of_birth` (8 DDMMYYYY cells), `phone_number` (11 cells), `address`, `account_type` (Savings/Current checkbox boxes), `initial_deposit` (10 cells), plus renderer-only decoration. |
-| `template_v1_preview.png` | Blank rendering of the provisional template from `tools/synthetic_form.py`. Required at load time as the orientation-matching reference image (D46); it is also the layout preview. Must stay at the canonical 1000×1414 size. |
-| `digit_mlp_v1.npz` | Local digit classifier `digit-mlp-v1`: 784–96–10 ReLU MLP, float32 weights. Trained offline from MNIST + 4,000 synthetic system-font glyphs; MNIST test accuracy 0.9770. Runtime inference uses NumPy only. |
+| `template_v1.json` | Single form template `v1-provisional` (legacy/test fixture): canonical 1000x1414 page, printed page frame, required `reference_image` (`template_v1_preview.png`), field/cell boxes for the provisional layout. |
+| `template_v1_preview.png` | Blank rendering of the provisional template from `tools/synthetic_form.py`. Required as orientation-matching reference (D46). |
+| `template_mcb_v2.json` | Default real M CB pages 01/04 template `v2-mcb-2026` (D48): 43 fields, canonical 1000x1414, checkbox/date boxes and required `reference_image`. |
+| `template_mcb_v2_reference.png` | Blank reference scan for the default template; used for orientation matching and D51 added-ink isolation. |
+| `digit_mlp_v1.npz` | Local digit classifier `digit-mlp-v1`: 784-96-10 ReLU MLP, float32 weights. Trained offline from MNIST + synthetic system-font glyphs; MNIST test accuracy 0.9770. |
+| `checkbox_calibration_v1.json` | Checkbox ink threshold/scale calibration `checkbox-calibration-v1`; ships D46 defaults (threshold 0.03, scale 0.02) until measured labelled samples exist. |
+| `handwriting_line_v1.npz` | Local Burmese handwriting line recognizer `handwriting-line-v1`: 512-input (16x32 window) MLP with greedy collapse decoding over a Myanmar vocabulary. Bootstrapped offline from synthetic Myanmar system-font lines (Pillow without `raqm` shaping); **synthetic bootstrap only, not a real-handwriting accuracy claim**. |
+| `registry.json` | Versioned active/candidate model registry with SHA-256 integrity and approval/rollback history (D51). |
 
 ## Checksums (SHA-256)
 
@@ -17,27 +26,42 @@ No handwritten-script model is trained or shipped (D18). The runtime never train
 |------|---------|
 | `template_v1.json` | `447b45bd86860ad1bed1626c08561faf8e16a6cb345cf77276bf007b18e528e5` |
 | `template_v1_preview.png` | `afdff2e14381806ca0775c14174e8ea61e577941ea9a0e5b7110389bc097aeef` |
+| `template_mcb_v2.json` | `1ade91f3714a681a58471ec3e77b5f9ab58699190628e5fe41fe4035f041c59f` |
+| `template_mcb_v2_reference.png` | `e8d95a14f8aebbe6e862eb095399dfe92e0ea4f383c79f6bcb8c5102f89486c8` |
 | `digit_mlp_v1.npz` | `defc2c3723576c2cced81573c4c1c89b7b38c64aff599cfb772eb75bebd65836` |
+| `checkbox_calibration_v1.json` | `ddb2cc3310ea305b2863172e1dd718ea917e4e0ad3cd8b4d2c45cacf51ec3486` |
+| `handwriting_line_v1.npz` | `225357bcba547ddaac27fbdc82a163e5bf75d9647a5654470ca748c949679fd7` |
+| `registry.json` | `bbb5bdd86885fa870ca4aa0b5ade362117278f51643fd1f0bed9babcae4cdb25` |
 
-Regenerate the checksums if any of these files changes, and keep the template JSON,
-preview image and `template_version` in step.
+Verify the active registry after any model/template change:
 
-**Template status.** `v1-provisional` is provisional because the bank's real printed form
-scan has not been supplied to the repository. Calibrating to the real form ships a new
-template JSON, version string and canonical-size reference image (`template_version` is
-stored with each extraction). `load_template` rejects a template whose
-`reference_image` is missing, undecodable or not the canonical size, because
-orientation matching is a required trust control (D46).
+```powershell
+# from ai-engine/
+..\.venv\Scripts\python.exe -m pipeline.model_registry verify
+..\.venv\Scripts\python.exe -m pipeline.model_registry list
+```
+
+Regenerate checksums if any artifact changes, update `registry.json` through the CLI
+(`register`/`approve`/`rollback`), and keep this table in step.
+
+**Template status.** `v1-provisional` remains for legacy synthetic fixtures; the
+default is `v2-mcb-2026` from the supplied blank M CB pages 01 and 04. Filled anonymised
+samples and pages 02-03 are still required to calibrate cells and measure real-form
+accuracy (D20/D28); synthetic tests do not establish real-form accuracy.
 
 **Model provenance.** `digit_mlp_v1.npz` is produced by `tools/train_digit_model.py`
-(offline, not shipped runtime). Training data is public MNIST plus synthetic glyphs
-rendered from system fonts; it contains no customer data and none of the anonymised
-evaluation corpus (D17/D20/D26), which is reserved for evaluation only. The deployed
-engine only loads the `.npz`; there is no training code path at runtime (D18).
+(offline, not shipped runtime) from public MNIST plus synthetic system-font glyphs.
+`handwriting_line_v1.npz` is produced by `tools/train_handwriting_model.py` from
+synthetic lines rendered with installed Myanmar fonts (Pillow `raqm=False`) and can be
+fine-tuned from an administrator-approved D50 export ZIP; it never uses the D17/D20
+evaluation corpus. `checkbox_calibration_v1.json` is produced by
+`tools/calibrate_checkbox.py` and keeps D46 defaults until measured samples exist.
+No customer data, real filled sample or evaluation-corpus image is committed here. The
+deployed engine only loads artifacts; there is no training code path at runtime.
 
-**Accuracy meaning.** `test_accuracy = 0.9770` is the MNIST test-split result. The
-saved `font_pool_accuracy = 0.99975` is accuracy on the synthetic system-font glyphs
-drawn from the same font pool used for training; it is an in-sample/training-pool
-figure, not held-out generalisation and not a real-bank-form accuracy claim. Real
-handwriting/scan accuracy must be measured with the D20 200-form corpus via
-`pipeline/evaluate.py` (D28) once the real template is calibrated.
+**Accuracy meaning.** Digit `test_accuracy = 0.9770` is the MNIST test-split result; its
+`font_pool_accuracy = 0.99975` is in-sample synthetic font-pool accuracy, not real-form
+generalisation. Handwriting `window_accuracy` is synthetic bootstrap accuracy on the
+synthetic glyph/window renderer, not Burmese handwriting accuracy. Real handwriting,
+scan and form accuracy must be measured locally on labelled production samples and the
+D20 200-form corpus (D28) when available; none of these synthetic figures sets D28.

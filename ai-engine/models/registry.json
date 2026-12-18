@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "models": {
+    "digit_mlp_v1": {
+      "kind": "digit",
+      "file": "digit_mlp_v1.npz",
+      "version": "digit-mlp-v1",
+      "sha256": "defc2c3723576c2cced81573c4c1c89b7b38c64aff599cfb772eb75bebd65836",
+      "status": "active",
+      "registered_at": "2026-12-18T00:00:00+00:00",
+      "metrics": {
+        "mnist_test_accuracy": 0.977,
+        "font_pool_accuracy": 0.99975
+      },
+      "notes": "Offline MNIST + synthetic system-font MLP; no customer or evaluation-corpus data."
+    },
+    "checkbox_calibration_v1": {
+      "kind": "checkbox",
+      "file": "checkbox_calibration_v1.json",
+      "version": "checkbox-calibration-v1",
+      "sha256": "ddb2cc3310ea305b2863172e1dd718ea917e4e0ad3cd8b4d2c45cacf51ec3486",
+      "status": "active",
+      "registered_at": "2026-12-18T00:00:00+00:00",
+      "metrics": {
+        "positive_samples": 0,
+        "negative_samples": 0
+      },
+      "notes": "D46 default ink threshold/scale until labelled D50 samples are available."
+    },
+    "handwriting_line_v1": {
+      "kind": "handwriting",
+      "file": "handwriting_line_v1.npz",
+      "version": "handwriting-line-v1",
+      "sha256": "225357bcba547ddaac27fbdc82a163e5bf75d9647a5654470ca748c949679fd7",
+      "status": "active",
+      "registered_at": "2026-12-18T00:00:00+00:00",
+      "metrics": {
+        "synthetic_window_accuracy": 1.0,
+        "synthetic_lines": 390
+      },
+      "notes": "Synthetic Myanmar-font bootstrap (Pillow raqm=False); not real-handwriting accuracy."
+    }
+  },
+  "active": {
+    "digit": "digit_mlp_v1",
+    "checkbox": "checkbox_calibration_v1",
+    "handwriting": "handwriting_line_v1"
+  },
+  "history": []
+}

@@ -5,7 +5,7 @@ This folder holds supporting material only; it never overrides the specification
 
 | Path | Purpose |
 |------|---------|
-| `../ARCHITECTURE.md` | Binding decisions (D1–D48), workflow, collections, phases |
+| `../ARCHITECTURE.md` | Binding decisions (D1-D51), workflow, collections, phases |
 | [`QA.md`](QA.md) | Automated quality gates, local runner and CI (D47) |
 | `decisions/` | One-page records for decisions that need more context than a table row |
 | `diagrams/` | Architecture and data-flow diagrams |

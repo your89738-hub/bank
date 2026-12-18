@@ -231,8 +231,14 @@ export const api = {
     )
   },
 
-  uploadForm(file: File): Promise<FormRow> {
-    return request(withQuery('/api/forms', { filename: file.name }), {
+  uploadForm(file: File, trainingConsent = false): Promise<FormRow> {
+    const query: { filename: string; training_consent?: boolean } = {
+      filename: file.name,
+    }
+    if (trainingConsent) {
+      query.training_consent = true
+    }
+    return request(withQuery('/api/forms', query), {
       method: 'POST',
       body: file,
     })

@@ -21,6 +21,7 @@ from app.services.extractions import ExtractionRepository
 from app.services.forms import FormRepository
 from app.services.report_repository import ReportRepository
 from app.services.rpa_logs import RpaRepository
+from app.services.training_pool import TrainingPoolRepository
 from app.services.users import UserRepository
 from app.services.verifications import VerificationRepository
 
@@ -68,6 +69,12 @@ def get_verifications(
 def get_engine() -> ExtractionEngine:
     """The local AI engine of §5 steps 3–4 (D39/D40); overridden in tests."""
     return LocalExtractionEngine()
+
+
+def get_training_pool(
+    database: Annotated[AsyncDatabase, Depends(get_database)],
+) -> TrainingPoolRepository:
+    return TrainingPoolRepository(database)
 
 
 def get_rpa(

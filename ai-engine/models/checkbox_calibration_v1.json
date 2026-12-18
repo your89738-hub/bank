@@ -1,0 +1,13 @@
+{
+  "version": "checkbox-calibration-v1",
+  "ink_threshold": 0.03,
+  "ink_scale": 0.02,
+  "ambiguous_confidence_factor": 0.35,
+  "ambiguous_confidence_floor": 0.05,
+  "min_component_ratio": 0.004,
+  "positive_samples": 0,
+  "negative_samples": 0,
+  "mean_positive_ink": null,
+  "mean_negative_ink": null,
+  "source": "default"
+}

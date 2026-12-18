@@ -44,6 +44,7 @@ from app.services.extractions import ExtractionRow
 from app.services.forms import FormFile, FormRow
 from app.services.report_repository import ExtractionData, ProcessingData, UserLabel
 from app.services.rpa_logs import RpaLogRow, RpaRepository
+from app.services.training_pool import TrainingPoolRepository
 from app.services.users import UserPublic, UserRecord, normalise_email
 from app.services.verifications import FieldChangeRow, VerificationRow
 
@@ -585,6 +586,120 @@ class FakeStorage(StorageBackend):
         return key in self.blobs
 
 
+class _FakeCursor:
+    def __init__(self, documents: list[dict]) -> None:
+        self._documents = documents
+
+    def sort(self, key: str, direction: int) -> _FakeCursor:
+        self._documents.sort(key=lambda d: d.get(key), reverse=direction < 0)
+        return self
+
+    def skip(self, count: int) -> _FakeCursor:
+        self._documents = self._documents[count:]
+        return self
+
+    def limit(self, count: int) -> _FakeCursor:
+        self._documents = self._documents[:count]
+        return self
+
+    async def to_list(self, length: int | None = None) -> list[dict]:
+        del length
+        return [deepcopy(document) for document in self._documents]
+
+
+class FakeTrainingCollection:
+    """Minimal async collection covering the D50 repository's Mongo operations."""
+
+    def __init__(self) -> None:
+        self.docs: list[dict] = []
+
+    @staticmethod
+    def _matches(document: dict, query: dict) -> bool:
+        for key, expected in query.items():
+            value = document.get(key)
+            if isinstance(expected, dict):
+                if "$gt" in expected and not (value is not None and value > expected["$gt"]):
+                    return False
+                if "$lte" in expected and not (value is not None and value <= expected["$lte"]):
+                    return False
+            elif value != expected:
+                return False
+        return True
+
+    async def insert_one(self, document: dict):
+        stored = deepcopy(document)
+        stored["_id"] = next_id()
+        self.docs.append(stored)
+
+        class _Result:
+            inserted_id = stored["_id"]
+
+        return _Result()
+
+    def find(self, query: dict, projection: dict | None = None) -> _FakeCursor:
+        matched = []
+        for document in self.docs:
+            if self._matches(document, query):
+                item = deepcopy(document)
+                if projection:
+                    keep = {key for key, flag in projection.items() if flag}
+                    item = {key: item.get(key) for key in keep if key in item}
+                matched.append(item)
+        return _FakeCursor(matched)
+
+    async def find_one(self, query: dict) -> dict | None:
+        for document in self.docs:
+            if self._matches(document, query):
+                return deepcopy(document)
+        return None
+
+    async def count_documents(self, query: dict) -> int:
+        return sum(1 for document in self.docs if self._matches(document, query))
+
+    async def update_one(self, query: dict, update: dict):
+        matched = 0
+        modified = 0
+        for document in self.docs:
+            if self._matches(document, query):
+                matched += 1
+                document.update(update.get("$set", {}))
+                modified += 1
+                break
+
+        class _Result:
+            pass
+
+        result = _Result()
+        result.matched_count = matched
+        result.modified_count = modified
+        return result
+
+    async def delete_many(self, query: dict):
+        before = len(self.docs)
+        self.docs[:] = [d for d in self.docs if not self._matches(d, query)]
+
+        class _Result:
+            pass
+
+        result = _Result()
+        result.deleted_count = before - len(self.docs)
+        return result
+
+
+class FakeTrainingDatabase:
+    def __init__(self) -> None:
+        self.collection = FakeTrainingCollection()
+
+    def __getitem__(self, name: str) -> FakeTrainingCollection:
+        assert name == "training_samples"
+        return self.collection
+
+
+def make_training_pool() -> TrainingPoolRepository:
+    """Real D50 repository over an in-memory collection."""
+    return TrainingPoolRepository(FakeTrainingDatabase())  # type: ignore[arg-type]
+
+
 def make_form(
     *,
     form_id: str = "FRM-2026-ABC123",
@@ -597,6 +712,7 @@ def make_form(
     sha256: str = "a" * 64,
     object_key: str | None = None,
     created_at: datetime | None = None,
+    training_consent: bool = False,
 ) -> dict:
     return {
         "_id": next_id(),
@@ -610,6 +726,7 @@ def make_form(
         "bucket": "test-bucket",
         "object_key": object_key or f"forms/{owner_id}/{sha256}.png",
         "status": status.value,
+        "training_consent": training_consent,
         "created_at": created_at or datetime.now(UTC),
     }
 
@@ -640,6 +757,7 @@ class FakeFormRepository:
             status=document["status"],
             owner_id=document["owner_id"],
             created_at=document["created_at"],
+            training_consent=bool(document.get("training_consent", False)),
         )
 
     async def find_duplicate(self, owner_id: str, sha256: str) -> FormRow | None:
@@ -660,6 +778,7 @@ class FakeFormRepository:
         sha256: str,
         bucket: str,
         object_key: str,
+        training_consent: bool = False,
     ) -> tuple[FormRow, bool]:
         existing = await self.find_duplicate(viewer.id, sha256)
         if existing is not None:
@@ -676,6 +795,7 @@ class FakeFormRepository:
             "bucket": bucket,
             "object_key": object_key,
             "status": RecordStatus.DRAFT.value,
+            "training_consent": bool(training_consent),
             "created_at": datetime.now(UTC),
         }
         self.documents.append(document)
@@ -760,6 +880,13 @@ class FakeFormRepository:
                 )
         return None
 
+    async def withdraw_training_consent(self, viewer: UserPublic, form_id: str) -> bool:
+        for document in self._visible(viewer):
+            if document["form_id"] == form_id:
+                document["training_consent"] = False
+                return True
+        return False
+
     async def soft_delete(self, viewer: UserPublic, form_id: str) -> bool:
         for document in self._visible(viewer):
             if document["form_id"] == form_id:
@@ -804,7 +931,7 @@ def make_engine_result(
         }
     )
     payload: dict[str, Any] = {
-        "engine_version": "openflow-ai-0.6.0",
+        "engine_version": "openflow-ai-0.7.0",
         "template_id": "openflow-account-opening",
         "template_version": template_version,
         "fields": base_fields,
@@ -848,6 +975,17 @@ class FakeExtractionEngine:
         self.error = error
         self.calls = 0
         self.images: list[bytes] = []
+        self.capture_samples: list[dict[str, Any]] = []
+        self.capture_error: Exception | None = None
+        self.capture_calls: list[dict[str, Any]] = []
+
+    def capture_training_samples(
+        self, image: bytes, fields: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        self.capture_calls.append({"image": image, "fields": deepcopy(fields)})
+        if self.capture_error is not None:
+            raise self.capture_error
+        return deepcopy(self.capture_samples)
 
     def extract(self, image: bytes) -> dict[str, Any]:
         self.calls += 1

@@ -1,6 +1,6 @@
 """Document shapes for the collections of §6. No database needed."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -14,6 +14,7 @@ from app.models.documents import (
     Notification,
     ProcessingStatus,
     RpaLog,
+    TrainingSample,
     User,
     VerificationLog,
 )
@@ -24,6 +25,7 @@ from app.models.enums import (
     PipelineStage,
     RpaStatus,
     StageState,
+    TrainingSampleStatus,
     UserRole,
 )
 
@@ -186,3 +188,31 @@ def test_notification_is_user_scoped() -> None:
     note = Notification(user_id=OWNER_ID, kind="info", title="Welcome")
 
     assert note.read_at is None
+
+
+def test_bank_form_consent_defaults_false_and_training_sample_shape() -> None:
+    form = BankForm(
+        form_id="FRM-2026-ABC123",
+        owner_id=OWNER_ID,
+        branch=Branch.MEIKTILA,
+        original_filename="scan.png",
+        content_type="image/png",
+        size_bytes=1024,
+        sha256=SHA256,
+        bucket="bucket",
+        object_key="key",
+    )
+    assert form.training_consent is False
+    sample = TrainingSample(
+        sample_id="SMP-1234567890ABCDEF",
+        form_id="FRM-2026-ABC123",
+        owner_id=OWNER_ID,
+        field="full_name",
+        kind="handwriting",
+        label_encrypted="encb:v1:x:y",
+        crop_encrypted="encb:v1:x:y",
+        crop_size_bytes=10,
+        status=TrainingSampleStatus.PENDING,
+        expires_at=datetime.now(UTC) + timedelta(days=180),
+    )
+    assert sample.status is TrainingSampleStatus.PENDING

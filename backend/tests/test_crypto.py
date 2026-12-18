@@ -13,6 +13,7 @@ from app.core.crypto import (
     generate_key,
     get_cipher,
     is_encrypted,
+    is_encrypted_bytes,
 )
 
 KEY = b"openflow-test-key-32-bytes-long!"
@@ -100,3 +101,22 @@ def test_cipher_from_settings_uses_the_configured_key() -> None:
     encrypted = cipher.encrypt("address", "No. 12, Meiktila")
 
     assert get_cipher().decrypt("address", encrypted) == "No. 12, Meiktila"
+
+
+def test_binary_round_trip_and_context_binding(cipher: FieldCipher) -> None:
+    crop = b"\x89PNG\r\n\x1a\n" + bytes(range(32))
+    encrypted = cipher.encrypt_bytes("training.crop.full_name", crop)
+
+    assert encrypted.startswith("encb:v1:")
+    assert is_encrypted_bytes(encrypted) is True
+    assert cipher.decrypt_bytes("training.crop.full_name", encrypted) == crop
+    with pytest.raises(DecryptionError):
+        cipher.decrypt_bytes("training.crop.address", encrypted)
+    with pytest.raises(DecryptionError):
+        cipher.decrypt_bytes("training.crop.full_name", encrypted[:-4] + "AAAA")
+    with pytest.raises(DecryptionError):
+        cipher.decrypt_bytes("training.crop.full_name", "plain")
+    with pytest.raises(TypeError):
+        cipher.encrypt_bytes("x", "text")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        cipher.encrypt_bytes(" ", b"x")

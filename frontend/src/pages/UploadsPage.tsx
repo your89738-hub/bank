@@ -302,6 +302,10 @@ function FormPreview({
         <Field label="Original file" value={row.original_filename} />
         <Field label="Uploaded by" value={row.owner_name ?? '—'} />
         <Field label="Content type" value={row.content_type} />
+        <Field
+          label="Training pool"
+          value={row.training_consent ? 'Consent given' : 'Not opted in'}
+        />
       </div>
     </Modal>
   )
@@ -317,6 +321,7 @@ export function UploadsPage({ user }: UploadsPageProps) {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [trainingConsent, setTrainingConsent] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const [selected, setSelected] = useState<FormRow | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -368,7 +373,8 @@ export function UploadsPage({ user }: UploadsPageProps) {
 
     setUploading(true)
     try {
-      const row = await api.uploadForm(file)
+      const row = await api.uploadForm(file, trainingConsent)
+      setTrainingConsent(false)
       if (row.duplicate) {
         setNotice(`${row.form_id} was already uploaded — showing the existing form.`)
       } else {
@@ -444,6 +450,22 @@ export function UploadsPage({ user }: UploadsPageProps) {
           <h2>Add a scanned form</h2>
           <span className="panel-note">One page per upload · extracted automatically</span>
         </div>
+
+        <label className="checkbox-field consent-field">
+          <input
+            type="checkbox"
+            checked={trainingConsent}
+            disabled={uploading}
+            onChange={(event) => setTrainingConsent(event.target.checked)}
+          />
+          <span>Allow this scan in the local training pool (optional)</span>
+        </label>
+        <p className="panel-note consent-note">
+          When checked and you approve this form, the verified values and small field crops
+          are stored encrypted for administrator review in the local training pool. No
+          external service is used. Ask an administrator to erase samples if you change
+          your mind.
+        </p>
 
         <div
           className={`dropzone${dragOver ? ' over' : ''}${uploading ? ' busy' : ''}`}

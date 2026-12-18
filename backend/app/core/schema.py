@@ -98,4 +98,15 @@ COLLECTIONS: dict[str, list[IndexModel]] = {
         IndexModel([("user_id", ASCENDING), CREATED_DESC], name="ix_user_created"),
         IndexModel([("user_id", ASCENDING), ("read_at", ASCENDING)], name="ix_user_read"),
     ],
+    # D50: explicit hard-delete exception to D31 for consent/retention erasure.
+    "training_samples": [
+        IndexModel([("sample_id", ASCENDING)], unique=True, name="uq_sample_id"),
+        IndexModel([("form_id", ASCENDING), ("kind", ASCENDING)], name="ix_form_kind"),
+        IndexModel(
+            [("field", ASCENDING), ("kind", ASCENDING), ("status", ASCENDING)],
+            name="ix_field_kind_status",
+        ),
+        IndexModel([("status", ASCENDING), ("expires_at", ASCENDING)], name="ix_status_expiry"),
+        IndexModel([("expires_at", ASCENDING)], name="ix_expiry"),
+    ],
 }
