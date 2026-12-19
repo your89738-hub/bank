@@ -30,7 +30,10 @@ What changed in the code for this setup:
 1. Create **New ? Web Service** from the repository.
 2. Language/runtime: **Docker**.
    - **Root directory:** leave empty (repository root).
-   - **Dockerfile path:** `backend/Dockerfile`.
+   - **Dockerfile path:** `Dockerfile` (the root copy added for hosts that default to
+     the repo root) or `backend/Dockerfile` (same image/context). If you see
+     `open Dockerfile: no such file or directory`, the service is using the default
+     root path ? the committed root `Dockerfile` fixes it on the next deploy.
    - **Docker command:** leave empty; the image CMD uses `${PORT}` injected by Render.
    - **Health check path:** `/health`.
    - **Region:** Singapore (closest to Myanmar).
