@@ -290,6 +290,18 @@ def test_download_returns_the_original_bytes(forms, storage) -> None:
     assert response.headers["cache-control"] == "no-store"
 
 
+def test_missing_stored_scan_returns_not_found_instead_of_streaming_error(forms, storage) -> None:
+    document = make_form(form_id="FRM-2026-AAAAAA")
+    forms.documents.append(document)
+    # The row survives but the blob was lost (for example an ephemeral Render disk).
+
+    response = client.get("/api/forms/FRM-2026-AAAAAA/file", headers=clerk_headers())
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "The uploaded scan file is no longer available"
+    assert storage.blobs == {}
+
+
 def test_general_user_cannot_download_another_users_image(forms) -> None:
     forms.documents.append(
         make_form(form_id="FRM-2026-BBBBBB", owner_id=OTHER_ID)

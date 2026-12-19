@@ -267,6 +267,11 @@ async def read_form_file(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Form not found"
         )
+    if not await storage.exists(file.key):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The uploaded scan file is no longer available",
+        )
     return StreamingResponse(
         storage.stream(file.key),
         media_type=file.content_type,

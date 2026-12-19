@@ -120,8 +120,10 @@ What changed in the code for this setup:
 - **Backend fails at startup:** in production mode `validate_production()` requires a
   valid JWT secret, MongoDB URI/credentials, 32-byte base64 field key and Redis URL;
   S3 credentials are required when `OPENFLOW_STORAGE_BACKEND=s3`.
-- **Uploaded scans vanish after redeploy:** Render local disk is ephemeral; switch to
-  S3/R2 storage.
+- **Uploaded scans vanish after redeploy (`FileNotFoundError` / 404):** Render local
+  disk is ephemeral; metadata stays in Atlas but the stored image bytes disappear with
+  the old container. Switch to S3/R2 storage (or a paid persistent disk) and re-upload
+  test scans; scans created before the switch cannot be recovered from Render.
 - **RPA:** this deployment does not include the Playwright RPA worker. Keep RPA off
   until its selectors/credentials/sandbox are available; run it later as a separate
   background worker/server per [`rpa.md`](rpa.md).
