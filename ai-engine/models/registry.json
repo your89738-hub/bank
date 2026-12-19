@@ -18,7 +18,7 @@
       "kind": "checkbox",
       "file": "checkbox_calibration_v1.json",
       "version": "checkbox-calibration-v1",
-      "sha256": "ddb2cc3310ea305b2863172e1dd718ea917e4e0ad3cd8b4d2c45cacf51ec3486",
+      "sha256": "d881fc21c23c5772bd640152dadb8125514f15ad5b7f5e64413f8a50b334af72",
       "status": "active",
       "registered_at": "2026-12-18T00:00:00+00:00",
       "metrics": {

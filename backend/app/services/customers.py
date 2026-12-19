@@ -407,7 +407,7 @@ class CustomerRepository:
         return await self._collection.count_documents(query)
 
     async def count_by_branch(self, viewer: UserPublic) -> list[tuple[str, int]]:
-        cursor = self._collection.aggregate(
+        cursor = await self._collection.aggregate(
             [
                 {"$match": self._scope(viewer)},
                 {"$group": {"_id": "$branch", "n": {"$sum": 1}}},

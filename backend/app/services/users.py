@@ -299,7 +299,7 @@ class UserRepository:
 
     async def count_by_role(self) -> dict[str, int]:
         counts = {"admin": 0, "user": 0}
-        cursor = self._collection.aggregate(
+        cursor = await self._collection.aggregate(
             [{"$match": self._live()}, {"$group": {"_id": "$role", "n": {"$sum": 1}}}]
         )
         async for row in cursor:

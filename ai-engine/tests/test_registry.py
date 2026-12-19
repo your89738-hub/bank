@@ -38,6 +38,9 @@ def test_default_registry_is_valid_and_wired_into_runtime() -> None:
     assert active_recognizer().version == "handwriting-line-v1"
     assert active_calibration().version == "checkbox-calibration-v1"
     assert load_calibration(MODELS / "checkbox_calibration_v1.json").ink_threshold == 0.03
+    # Text model artifacts must be LF so hashes match Linux checkouts (Render/Docker/CI).
+    for name in ("registry.json", "checkbox_calibration_v1.json"):
+        assert b"\r\n" not in (MODELS / name).read_bytes(), name
 
 
 def _temp_registry(tmp_path: Path) -> Path:

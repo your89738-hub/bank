@@ -114,7 +114,8 @@ def save_registry(data: dict[str, Any], path: str | Path | None = None) -> None:
     target = registry_path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    target.write_text(text, encoding="utf-8")
+    # Always write LF so hashes match Linux checkouts (Render/Docker/CI).
+    target.write_bytes(text.encode("utf-8"))
 
 
 def _artifact_path(registry: dict[str, Any], entry: dict[str, Any], base: Path) -> Path:

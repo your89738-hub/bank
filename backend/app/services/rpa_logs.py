@@ -98,7 +98,7 @@ class RpaRepository:
             {"$match": self._scope(viewer)},
             {"$group": {"_id": "$status", "n": {"$sum": 1}}},
         ]
-        cursor = self._collection.aggregate(pipeline)
+        cursor = await self._collection.aggregate(pipeline)
         return {
             str(row["_id"]): int(row["n"])
             async for row in cursor
@@ -128,7 +128,7 @@ class RpaRepository:
             {"$sort": {"attempt": -1}},
             {"$group": {"_id": "$customer_id", "doc": {"$first": "$$ROOT"}}},
         ]
-        cursor = self._collection.aggregate(pipeline)
+        cursor = await self._collection.aggregate(pipeline)
         latest: dict[str, RpaLogRow] = {}
         async for row in cursor:
             latest[str(row["_id"])] = self._to_row(row["doc"])

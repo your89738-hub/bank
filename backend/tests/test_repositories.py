@@ -150,7 +150,7 @@ class FakeCollection:
         self.calls.append(("count_documents", query))
         return self.count
 
-    def aggregate(self, pipeline: list[dict]) -> FakeCursor:
+    async def aggregate(self, pipeline: list[dict]) -> FakeCursor:
         self.calls.append(("aggregate", pipeline))
         return FakeCursor(self.aggregate_rows, self.calls)
 

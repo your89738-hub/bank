@@ -137,8 +137,8 @@ def save_calibration(calibration: CheckboxCalibration, path: str | Path) -> None
             "min_component_ratio": round(calibration.min_component_ratio, 6),
         }
     )
-    target.write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    target.write_bytes(
+        (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     )
 
 

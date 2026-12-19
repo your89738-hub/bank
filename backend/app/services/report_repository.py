@@ -190,7 +190,7 @@ class ReportRepository:
             },
             {"$limit": self._max_rows + 1},
         ]
-        cursor = self._audit.aggregate(pipeline)
+        cursor = await self._audit.aggregate(pipeline)
         rows: list[dict[str, Any]] = []
         async for result in cursor:
             key = result.get("_id") or {}

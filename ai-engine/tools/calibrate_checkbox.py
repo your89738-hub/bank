@@ -113,8 +113,8 @@ def save_artifact(
     target.parent.mkdir(parents=True, exist_ok=True)
     payload = calibration.as_dict()
     payload.update(metrics)
-    target.write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    target.write_bytes(
+        (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     )
 
 

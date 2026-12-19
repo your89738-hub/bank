@@ -29,9 +29,9 @@ SHA-256 and metadata; approval/rollback history is appended by the offline CLI i
 | `template_mcb_v2.json` | `1ade91f3714a681a58471ec3e77b5f9ab58699190628e5fe41fe4035f041c59f` |
 | `template_mcb_v2_reference.png` | `e8d95a14f8aebbe6e862eb095399dfe92e0ea4f383c79f6bcb8c5102f89486c8` |
 | `digit_mlp_v1.npz` | `defc2c3723576c2cced81573c4c1c89b7b38c64aff599cfb772eb75bebd65836` |
-| `checkbox_calibration_v1.json` | `ddb2cc3310ea305b2863172e1dd718ea917e4e0ad3cd8b4d2c45cacf51ec3486` |
+| `checkbox_calibration_v1.json` | `d881fc21c23c5772bd640152dadb8125514f15ad5b7f5e64413f8a50b334af72` |
 | `handwriting_line_v1.npz` | `225357bcba547ddaac27fbdc82a163e5bf75d9647a5654470ca748c949679fd7` |
-| `registry.json` | `bbb5bdd86885fa870ca4aa0b5ade362117278f51643fd1f0bed9babcae4cdb25` |
+| `registry.json` | `49c87d2396554bb91babf5988b0f3923951b7cac3c4b5d627d53b11b76b215bc` |
 
 Verify the active registry after any model/template change:
 
