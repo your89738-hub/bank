@@ -23,7 +23,10 @@ COPY ai-engine /app/ai-engine
 RUN pip install --no-cache-dir "/app/backend[storage,redis]"
 
 ENV OPENFLOW_AI_ENGINE_DIR=/app/ai-engine \
-    OPENFLOW_STORAGE_LOCAL_DIR=/app/backend/var/forms
+    OPENFLOW_STORAGE_LOCAL_DIR=/app/backend/var/forms \
+    PORT=8000 \
+    UVICORN_WORKERS=2 \
+    OPENFLOW_FORWARDED_ALLOW_IPS=172.28.0.0/24
 
 RUN mkdir -p /app/backend/var/forms && chown -R openflow:openflow /app
 
@@ -33,8 +36,10 @@ WORKDIR /app/backend
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"
+    CMD python -c "import os, urllib.request; port = os.environ.get('PORT', '8000'); urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=4)"
 
-# Nginx terminates TLS and overwrites X-Forwarded-For with the real client address.
-# Trust proxy headers only from the pinned compose subnet (D45), not from arbitrary peers.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--proxy-headers", "--forwarded-allow-ips", "172.28.0.0/24"]
+# Nginx (compose) terminates TLS and overwrites X-Forwarded-For with the real client
+# address. Trust only the pinned compose subnet by default (D45). A separate-frontend
+# host such as Render injects PORT and may override OPENFLOW_FORWARDED_ALLOW_IPS and
+# UVICORN_WORKERS through environment variables without changing the image.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${UVICORN_WORKERS:-2} --proxy-headers --forwarded-allow-ips ${OPENFLOW_FORWARDED_ALLOW_IPS:-172.28.0.0/24}"]

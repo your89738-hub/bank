@@ -23,7 +23,7 @@ must match it, including the binding decisions D1–D51.
 | RPA | Approved-record queue sync, separate Playwright worker with retry/backoff, owner-scoped logs and summary, `/rpa` page (D42) |
 | Reporting | Five administrator-only reports with Excel/PDF exports recorded in the audit trail (D43) |
 | Scope | Structured extraction plus local D51 Burmese handwriting suggestions for selected manual text fields (D18 amended); single form template (D27); local consent-gated training pool separate from the D17/D20 corpus (D50); accuracy gate pending the 200-form corpus (D20, D28); real handwriting accuracy unmeasured |
-| Deployment | Docker Compose on Ubuntu Server with Nginx TLS gateway, internal Redis/MinIO, backend image and runbooks (D44); live host pending |
+| Deployment | Docker Compose on Ubuntu Server with Nginx TLS gateway, internal Redis/MinIO, backend image and runbooks (D44); live host pending. Separate-frontend testing option on Vercel + Render documented in [`docs/runbooks/render-vercel.md`](docs/runbooks/render-vercel.md) (synthetic/pilot data only) |
 | QA | Ruff for all Python, pytest with 80% coverage floor (backend, AI engine, RPA portal adapter), frontend Vitest unit tests, TypeScript build, mocked Playwright E2E, `scripts/qa.py` and GitHub Actions CI (D47); real-stack E2E and real-form corpus pending Model registry integrity, training-pool encryption/admin controls and D51 suggestion warnings are covered by synthetic tests. |
 
 ## Repository layout

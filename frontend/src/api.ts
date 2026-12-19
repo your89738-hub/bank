@@ -28,6 +28,20 @@ const TOKEN_KEY = 'openflow.token'
 
 let unauthorizedHandler: (() => void) | null = null
 
+/**
+ * Optional absolute backend origin (for example the Render URL) when the frontend is
+ * hosted separately from the API. Empty keeps relative same-origin `/api` requests for
+ * the local Vite proxy and the production Nginx gateway.
+ */
+export function apiUrl(path: string): string {
+  const configured = import.meta.env.VITE_API_BASE_URL
+  const base = typeof configured === 'string' ? configured.trim().replace(/\/+$/, '') : ''
+  if (!base) {
+    return path
+  }
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`
+}
+
 /** Called when the backend rejects the stored token, so the app can return to sign in. */
 export function onUnauthorized(handler: () => void): () => void {
   unauthorizedHandler = handler
@@ -95,7 +109,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   let response: Response
   try {
-    response = await fetch(path, { ...init, headers })
+    response = await fetch(apiUrl(path), { ...init, headers })
   } catch {
     throw new ApiError(0, 'Cannot reach the server. Is the backend running?')
   }
@@ -131,7 +145,7 @@ async function requestBlob(path: string): Promise<Blob> {
 
   let response: Response
   try {
-    response = await fetch(path, { headers })
+    response = await fetch(apiUrl(path), { headers })
   } catch {
     throw new ApiError(0, 'Cannot reach the server. Is the backend running?')
   }

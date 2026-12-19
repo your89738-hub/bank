@@ -104,7 +104,7 @@ cd backend
   --email admin@example.com --name "Administrator" --branch Yangon
 ```
 
-`init-db.py` is idempotent and creates all ten collections plus every index, including
+`init-db.py` is idempotent and creates all eleven collections (including D50 `training_samples`) plus every index, including
 `uq_form_id` and `rpa_logs` indexes added in Phases 8–9. Run it again after pulling a
 release that adds indexes. There is no public registration; accounts are created by the
 administrator or `create-admin.py`.

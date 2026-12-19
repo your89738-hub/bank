@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.audit import router as audit_router
@@ -22,6 +23,30 @@ from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.throttle import login_throttle
 
 _PRODUCTION = settings.environment.strip().lower() == "production"
+
+CORS_METHODS = ["GET", "POST", "DELETE", "PATCH", "OPTIONS"]
+CORS_HEADERS = ["Authorization", "Content-Type"]
+CORS_EXPOSE_HEADERS = ["Content-Disposition", "Cache-Control"]
+
+
+def add_cors_middleware(application: FastAPI, origins: list[str]) -> None:
+    """Allow an explicitly configured browser origin (e.g. a Vercel frontend).
+
+    Credentials are not enabled: the app sends a bearer token in the Authorization
+    header rather than a cookie, and exact origins avoid wildcard exposure.
+    """
+    normalized = list(dict.fromkeys(origin.strip().rstrip("/") for origin in origins if origin.strip()))
+    if not normalized:
+        return
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=normalized,
+        allow_credentials=False,
+        allow_methods=CORS_METHODS,
+        allow_headers=CORS_HEADERS,
+        expose_headers=CORS_EXPOSE_HEADERS,
+        max_age=600,
+    )
 
 
 @asynccontextmanager
@@ -42,6 +67,7 @@ app = FastAPI(
     redoc_url=None if _PRODUCTION else "/redoc",
     openapi_url=None if _PRODUCTION else "/openapi.json",
 )
+add_cors_middleware(app, settings.cors_origins)
 app.add_middleware(
     SecurityHeadersMiddleware,
     production=_PRODUCTION,

@@ -115,6 +115,20 @@ class Settings(BaseSettings):
     # relative to this backend package so no build step is needed.
     ai_engine_dir: str = ""
 
+    # Browser origins allowed to call the API from a separately hosted frontend (for
+    # example Vercel + Render testing). Comma-separated exact origins; empty keeps the
+    # API same-origin only (the local Vite proxy and the production Nginx gateway).
+    cors_allowed_origins: str = ""
+
+    @property
+    def cors_origins(self) -> list[str]:
+        origins = [
+            origin.strip().rstrip("/")
+            for origin in self.cors_allowed_origins.split(",")
+            if origin.strip()
+        ]
+        return list(dict.fromkeys(origins))
+
     # Consent-gated local training pool (D50). Disabled capture is a global kill switch;
     # retention bounds stored crops; size/count caps protect the database from abuse.
     training_capture_enabled: bool = True
@@ -209,6 +223,16 @@ class Settings(BaseSettings):
             if missing:
                 names = ", ".join(f"OPENFLOW_{name.upper()}" for name in missing)
                 problems.append(f"{names} not configured for S3 storage")
+
+        for origin in self.cors_origins:
+            if "*" in origin:
+                problems.append(
+                    "OPENFLOW_CORS_ALLOWED_ORIGINS must list exact origins without wildcards"
+                )
+            elif not origin.startswith("https://"):
+                problems.append(
+                    "OPENFLOW_CORS_ALLOWED_ORIGINS must use https:// origins in production"
+                )
 
         if problems:
             raise RuntimeError(

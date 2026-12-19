@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api, getToken, onUnauthorized, setToken } from './api'
+import { ApiError, api, apiUrl, getToken, onUnauthorized, setToken } from './api'
 
 function memoryStorage(): Storage {
   const values = new Map<string, string>()
@@ -47,6 +47,7 @@ describe('api client', () => {
       cleanup()
     }
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
     vi.restoreAllMocks()
   })
 
@@ -106,6 +107,32 @@ describe('api client', () => {
     expect(init?.method).toBe('POST')
     expect(init?.body).toBe(file)
     expect(new Headers(init?.headers).get('Content-Type')).toBeNull()
+  })
+
+  it('prefixes API paths with VITE_API_BASE_URL for a separate backend host', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://openflow-api.onrender.com/')
+    setToken('token-1')
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'u1' }))
+
+    await api.me()
+
+    expect(apiUrl('/api/auth/me')).toBe('https://openflow-api.onrender.com/api/auth/me')
+    const [path, init] = fetchMock.mock.calls[0] ?? []
+    expect(path).toBe('https://openflow-api.onrender.com/api/auth/me')
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token-1')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ form_id: 'FRM-1' }))
+    const file = new File(['image-bytes'], 'scan 1.png', { type: 'image/png' })
+    await api.uploadForm(file, true)
+    const [uploadPath] = fetchMock.mock.calls[1] ?? []
+    expect(uploadPath).toBe(
+      'https://openflow-api.onrender.com/api/forms?filename=scan+1.png&training_consent=true',
+    )
+
+    fetchMock.mockResolvedValueOnce(new Response(new Blob(['png']), { status: 200 }))
+    await api.formBlob('FRM-1')
+    const [blobPath] = fetchMock.mock.calls[2] ?? []
+    expect(blobPath).toBe('https://openflow-api.onrender.com/api/forms/FRM-1/file')
   })
 
   it('adds training_consent only when the uploader opts in', async () => {
