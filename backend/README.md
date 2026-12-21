@@ -10,7 +10,7 @@ RPA dispatch. Field extraction itself belongs to `../ai-engine/`.
 **Phase 2** — MongoDB Atlas connection and schema (D31):
 
 - `app/core/db.py` — async client for FastAPI, sync client for Celery.
-- `app/core/schema.py` — the ten §6 collections and their indexes.
+- `app/core/schema.py` — the eleven §6 collections and their indexes.
 - `app/models/` — document shapes; `CustomerFields` is exactly the 45 M CB fields
   (D10, extended by D48).
 - `GET /health/db` — readiness probe; returns 503 and an error *type*, never the URI.
@@ -264,3 +264,13 @@ tests/         unit and integration tests
 - Money is a whole-kyat integer. `branch` and `account_type` are enums.
 - Listing indexes lead with the dashboard's filter field and end with `created_at`.
 - `users.role` is the admin bit (D22); `roles` is reserved for future permission bundles.
+
+## Optional Gemini vision assist (D52)
+
+`app/services/gemini_engine.py` is enabled only with `OPENFLOW_GEMINI_ENABLED=true`
+plus `OPENFLOW_GEMINI_API_KEY` and `OPENFLOW_GEMINI_MODEL` from the environment/secret
+store. It preprocesses the scan locally and sends **only per-field crops** of the
+canonical template page to Gemini, then assembles the same 45-key contract with
+mandatory handwriting warnings. The local engine is the fallback
+(`OPENFLOW_GEMINI_FALLBACK_LOCAL=true`) and remains the only engine when disabled.
+Real accuracy is unmeasured; tests mock the client and never call the API.

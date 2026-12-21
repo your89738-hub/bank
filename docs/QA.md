@@ -106,6 +106,11 @@ These are intentionally outside the automated gates and must not be reported as 
   and infra `.env` were unavailable during D47 verification). Live RPA portal
   selectors, URLs and sandbox credentials are still pending (D42).
 - **Model upgrades** require manual/offline registry review: `python -m pipeline.model_registry verify` checks SHA-256 integrity; `retrain_digit_model.py` / `calibrate_checkbox.py` produce candidates only and do not promote them automatically.
+- **Gemini vision assist (D52)** is tested only with mocked clients: no API key or
+  network is used in CI, so its live accuracy on Burmese handwriting and the M CB form
+  is unmeasured. It is disabled by default; enabling it in a deployment also depends on
+  the bank's authorisation and data-processing terms. A D20-corpus comparison is
+  required before any accuracy claim.
 - **Frontend lint/accessibility/coverage**: there is no ESLint or automated
   accessibility suite configured, and no frontend coverage threshold; TypeScript
   strict checking, Vitest unit tests and mocked E2E are the current frontend gates.

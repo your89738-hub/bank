@@ -16,9 +16,10 @@ from app.core.storage import StorageBackend
 from app.core.storage import get_storage as _get_storage
 from app.services.audit import AuditRepository
 from app.services.customers import CustomerRepository
-from app.services.engine import ExtractionEngine, LocalExtractionEngine
+from app.services.engine import ExtractionEngine
 from app.services.extractions import ExtractionRepository
 from app.services.forms import FormRepository
+from app.services.gemini_engine import build_extraction_engine
 from app.services.report_repository import ReportRepository
 from app.services.rpa_logs import RpaRepository
 from app.services.training_pool import TrainingPoolRepository
@@ -68,7 +69,7 @@ def get_verifications(
 
 def get_engine() -> ExtractionEngine:
     """The local AI engine of §5 steps 3–4 (D39/D40); overridden in tests."""
-    return LocalExtractionEngine()
+    return build_extraction_engine()
 
 
 def get_training_pool(

@@ -129,6 +129,30 @@ class Settings(BaseSettings):
         ]
         return list(dict.fromkeys(origins))
 
+    # Optional Gemini vision assist (D52, bank-authorised amendment of D6/D18/A8).
+    # Disabled by default: when enabled it becomes the primary engine and the local
+    # engine stays as the fallback unless that is turned off. The key is a secret and
+    # only ever comes from the environment/secret store, never the repository.
+    gemini_enabled: bool = False
+    gemini_api_key: str = ""
+    gemini_model: str = ""
+    gemini_api_base: str = "https://generativelanguage.googleapis.com/v1beta"
+    gemini_timeout_seconds: float = 45.0
+    gemini_fallback_local: bool = True
+    gemini_max_field_crops: int = 40
+    gemini_max_crop_bytes: int = 2_000_000
+
+    def require_gemini(self) -> None:
+        """Gemini settings are checked only when the assist is enabled."""
+        if not self.gemini_enabled:
+            return
+        if not self.gemini_api_key.strip():
+            raise RuntimeError("OPENFLOW_GEMINI_API_KEY is not configured")
+        if not self.gemini_model.strip():
+            raise RuntimeError("OPENFLOW_GEMINI_MODEL is not configured")
+        if not self.gemini_api_base.strip().startswith("https://"):
+            raise RuntimeError("OPENFLOW_GEMINI_API_BASE must use https://")
+
     # Consent-gated local training pool (D50). Disabled capture is a global kill switch;
     # retention bounds stored crops; size/count caps protect the database from abuse.
     training_capture_enabled: bool = True
@@ -223,6 +247,17 @@ class Settings(BaseSettings):
             if missing:
                 names = ", ".join(f"OPENFLOW_{name.upper()}" for name in missing)
                 problems.append(f"{names} not configured for S3 storage")
+
+        if self.gemini_enabled:
+            key = self.gemini_api_key.strip()
+            if not key:
+                problems.append("OPENFLOW_GEMINI_API_KEY is not configured")
+            elif any(marker in key.lower() for marker in _PLACEHOLDER_SECRETS):
+                problems.append("OPENFLOW_GEMINI_API_KEY still contains a placeholder value")
+            if not self.gemini_model.strip():
+                problems.append("OPENFLOW_GEMINI_MODEL is not configured")
+            if not self.gemini_api_base.strip().startswith("https://"):
+                problems.append("OPENFLOW_GEMINI_API_BASE must use https://")
 
         for origin in self.cors_origins:
             if "*" in origin:

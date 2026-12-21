@@ -14,3 +14,4 @@ One-page records for decisions whose rationale is longer than a table row.
 | [`D49-real-photo-feature-alignment.md`](D49-real-photo-feature-alignment.md) | Local real-photo feature alignment fallback |
 | [`D50-consent-training-pool.md`](D50-consent-training-pool.md) | Consent-gated local training pool |
 | [`D51-local-handwriting-suggestions.md`](D51-local-handwriting-suggestions.md) | Local Burmese handwriting suggestions and model registry |
+| [`D52-gemini-vision-assist.md`](D52-gemini-vision-assist.md) | Bank-authorised Gemini vision assist (amends D6/D18/A8) |

@@ -11,12 +11,12 @@ must match it, including the binding decisions D1–D51.
 
 | Item | State |
 |------|-------|
-| Specification | v2.16 - decisions D1-D51 recorded (D50/D51 added 2026-12-18) |
+| Specification | v2.17 - decisions D1-D52 recorded (D50/D51 2026-12-18; D52 2026-12-21) |
 | Implementation | Phases 1–10 done (2026-12-14 … 2026-12-17) |
 | Database | MongoDB Atlas - database `openflow`, eleven collections with indexes (D31; `training_samples` added by D50) |
 | Auth | Argon2id + JWT, admin/user roles, audit trail (D33) |
 | Uploads | Raw-body image upload, local or S3/MinIO storage, per-owner dedupe, preview and soft delete (D38) |
-| Extraction | OpenCV page alignment with illumination-normalized detection and reference-image orientation matching, local SIFT feature-homography fallback for real photos with low-confidence cap (D49), single template with required reference image (45-field M CB `v2-mcb-2026` default per D48), local digit MLP + active model registry with SHA-256, checkbox/vocabulary reading with calibrated artifact, local Burmese handwriting line suggestions for 15 selected text fields requiring human verification (D18 amended by D51, `openflow-ai-0.7.0`), D28 evaluation harness |
+| Extraction | OpenCV page alignment with illumination-normalized detection and reference-image orientation matching, local SIFT feature-homography fallback for real photos with low-confidence cap (D49), single template with required reference image (45-field M CB `v2-mcb-2026` default per D48), local digit MLP + active model registry with SHA-256, checkbox/vocabulary reading with calibrated artifact, local Burmese handwriting line suggestions for 15 selected text fields requiring human verification (D18 amended by D51, `openflow-ai-0.7.0`), D28 evaluation harness | Optional bank-authorised Gemini crop assist (off by default, D52) with local fallback.
 | Validation | Synchronous extraction endpoints, stage tracking, cross-field validation, encrypted drafts and scan-plus-draft Uploads preview; D46 warning mappings, gap/orientation fail-safes and low-confidence highlighting, including all feature-aligned photo fields below 0.75 (D40, D46, D49) D51 adds `handwriting_suggested` + `human_verification_required` warnings and accepts manual values only with the matching warning for selected fields. |
 | Verification | Owner-only approval/rejection, encrypted customer records, field-by-field change log, stage and audit tracking, editable scan-beside-fields screen (D41) Approved consented forms trigger best-effort encrypted training capture after approval (D50); every machine suggestion remains human-verified. |
 | Training pool | Explicit per-form consent (`training_consent`), encrypted `training_samples`, best-effort post-approval capture, admin review/purge/erase/export, owner withdrawal, 180-day default retention, never mixed with D20 corpus (D50) |
@@ -24,7 +24,7 @@ must match it, including the binding decisions D1–D51.
 | Reporting | Five administrator-only reports with Excel/PDF exports recorded in the audit trail (D43) |
 | Scope | Structured extraction plus local D51 Burmese handwriting suggestions for selected manual text fields (D18 amended); single form template (D27); local consent-gated training pool separate from the D17/D20 corpus (D50); accuracy gate pending the 200-form corpus (D20, D28); real handwriting accuracy unmeasured |
 | Deployment | Docker Compose on Ubuntu Server with Nginx TLS gateway, internal Redis/MinIO, backend image and runbooks (D44); live host pending. Separate-frontend testing option on Vercel + Render documented in [`docs/runbooks/render-vercel.md`](docs/runbooks/render-vercel.md) (synthetic/pilot data only) |
-| QA | Ruff for all Python, pytest with 80% coverage floor (backend, AI engine, RPA portal adapter), frontend Vitest unit tests, TypeScript build, mocked Playwright E2E, `scripts/qa.py` and GitHub Actions CI (D47); real-stack E2E and real-form corpus pending Model registry integrity, training-pool encryption/admin controls and D51 suggestion warnings are covered by synthetic tests. |
+| QA | Ruff for all Python, pytest with 80% coverage floor (backend, AI engine, RPA portal adapter), frontend Vitest unit tests, TypeScript build, mocked Playwright E2E, `scripts/qa.py` and GitHub Actions CI (D47); real-stack E2E and real-form corpus pending Model registry integrity, training-pool encryption/admin controls and D51 suggestion warnings are covered by synthetic tests. | Gemini assist is covered by mocked tests only; live accuracy unmeasured.
 
 ## Repository layout
 
