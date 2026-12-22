@@ -274,3 +274,8 @@ canonical template page to Gemini, then assembles the same 45-key contract with
 mandatory handwriting warnings. The local engine is the fallback
 (`OPENFLOW_GEMINI_FALLBACK_LOCAL=true`) and remains the only engine when disabled.
 Real accuracy is unmeasured; tests mock the client and never call the API.
+
+`app/services/roboflow_engine.py` adds the bank-authorised Roboflow-hosted EasyOCR
+workflow (D53) as an alternative, selected with `OPENFLOW_ROBOFLOW_ENABLED=true`
+(enable only one assist at a time). It reuses the same crop-only path, cannot read
+checkbox marks, and is likewise covered by mocked tests only.

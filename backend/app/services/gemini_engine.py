@@ -238,7 +238,9 @@ def _union_box(boxes: Sequence[Any]) -> dict[str, int]:
     return {"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0}
 
 
-def _requested_fields(template: Any, template_version: str) -> list[_RequestedField]:
+def _requested_fields(
+    template: Any, template_version: str, *, include_checkboxes: bool = True
+) -> list[_RequestedField]:
     items: list[_RequestedField] = []
     for name, field_def in template.fields.items():
         label = FIELD_LABELS.get(name, field_def.label)
@@ -256,6 +258,8 @@ def _requested_fields(template: Any, template_version: str) -> list[_RequestedFi
             continue
         if is_machine_capable(name, template_version):
             if field_def.kind == "checkbox_group":
+                if not include_checkboxes:
+                    continue
                 items.append(
                     _RequestedField(
                         name=name,
@@ -363,7 +367,17 @@ def _crop_fields(
 
 
 class GeminiExtractionEngine(ExtractionEngine):
-    """Primary Gemini crop reader with the local engine as fallback (D52)."""
+    """Primary Gemini crop reader with the local engine as fallback (D52).
+
+    The crop/assembly logic is provider-neutral; the Roboflow EasyOCR adapter (D53)
+    subclasses this and only changes the client call, metadata and value normalisation.
+    """
+
+    provider = "gemini"
+    method = "gemini_field_crops"
+    engine_suffix = ENGINE_VERSION_SUFFIX
+    prompt_version = PROMPT_VERSION
+    supports_checkboxes = True
 
     def __init__(
         self,
@@ -400,6 +414,19 @@ class GeminiExtractionEngine(ExtractionEngine):
     def engine_dir(self) -> Path:
         return self._engine_dir
 
+    def _read_client(self, crops: Sequence[FieldCrop]) -> Mapping[str, Any]:
+        try:
+            return self._client.read_fields(crops, model=self._model)
+        except GeminiClientError as exc:
+            raise EngineFailure(
+                f"Gemini request failed ({type(exc).__name__})"
+            ) from exc
+
+    def _normalise_value(self, crop: FieldCrop, value: Any) -> Any:
+        """Provider-specific cleanup before the shared contract checks."""
+        del crop
+        return value
+
     def _assemble(
         self,
         *,
@@ -433,6 +460,9 @@ class GeminiExtractionEngine(ExtractionEngine):
             if isinstance(score, bool) or not isinstance(score, (int, float)):
                 continue
             if not 0.0 <= float(score) <= 1.0:
+                continue
+            value = self._normalise_value(crop, value)
+            if value is None or value == "":
                 continue
             field_confidence = round(float(score) * alignment, 4)
 
@@ -512,14 +542,14 @@ class GeminiExtractionEngine(ExtractionEngine):
         page_info = {
             **detection,
             "confidence": detection.get("confidence"),
-            "method": "gemini_field_crops",
-            "provider": "gemini",
+            "method": self.method,
+            "provider": self.provider,
             "model": self._model,
-            "prompt_version": PROMPT_VERSION,
+            "prompt_version": self.prompt_version,
             "local_alignment_method": detection.get("method"),
         }
         return {
-            "engine_version": f"{engine_version}{ENGINE_VERSION_SUFFIX}",
+            "engine_version": f"{engine_version}{self.engine_suffix}",
             "template_id": template.template_id,
             "template_version": template.version,
             "fields": fields,
@@ -567,7 +597,11 @@ class GeminiExtractionEngine(ExtractionEngine):
             if page.warnings:
                 # Misaligned crops would send the wrong pixels; use the local fail-safe.
                 raise EngineFailure("Page alignment was unreliable for field crops")
-            requested = _requested_fields(template, template.version)
+            requested = _requested_fields(
+                template,
+                template.version,
+                include_checkboxes=self.supports_checkboxes,
+            )
             crops = _crop_fields(
                 page.canonical,
                 requested,
@@ -575,12 +609,7 @@ class GeminiExtractionEngine(ExtractionEngine):
                 max_crop_bytes=self._max_crop_bytes,
             )
             cropped_at = time.perf_counter()
-            try:
-                response = self._client.read_fields(crops, model=self._model)
-            except GeminiClientError as exc:
-                raise EngineFailure(
-                    f"Gemini request failed ({type(exc).__name__})"
-                ) from exc
+            response = self._read_client(crops)
             answered_at = time.perf_counter()
             payload = self._assemble(
                 page=page,
@@ -625,8 +654,30 @@ class GeminiExtractionEngine(ExtractionEngine):
 
 
 def build_extraction_engine() -> ExtractionEngine:
-    """Select the Gemini primary engine only when it is explicitly enabled (D52)."""
+    """Select a configured cloud assist only when explicitly enabled (D52/D53)."""
     local = LocalExtractionEngine()
+    if settings.roboflow_enabled:
+        from app.services.roboflow_engine import (
+            HttpRoboflowClient,
+            RoboflowExtractionEngine,
+        )
+
+        roboflow_client = HttpRoboflowClient(
+            api_key=settings.roboflow_api_key,
+            base_url=settings.roboflow_api_base,
+            workspace=settings.roboflow_workspace,
+            workflow_id=settings.roboflow_workflow_id,
+            timeout=settings.roboflow_timeout_seconds,
+        )
+        return RoboflowExtractionEngine(
+            roboflow_client,
+            model=f"{settings.roboflow_workspace}/{settings.roboflow_workflow_id}",
+            engine_dir=settings.ai_engine_path,
+            local_engine=local,
+            fallback=settings.roboflow_fallback_local,
+            max_crops=settings.roboflow_max_field_crops,
+            max_crop_bytes=settings.roboflow_max_crop_bytes,
+        )
     if not settings.gemini_enabled:
         return local
     client = HttpGeminiClient(

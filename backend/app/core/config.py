@@ -153,6 +153,30 @@ class Settings(BaseSettings):
         if not self.gemini_api_base.strip().startswith("https://"):
             raise RuntimeError("OPENFLOW_GEMINI_API_BASE must use https://")
 
+    # Optional Roboflow-hosted EasyOCR workflow (D53, bank-authorised like D52).
+    # Same rules: disabled by default, field crops only, key from the environment only.
+    roboflow_enabled: bool = False
+    roboflow_api_key: str = ""
+    roboflow_workspace: str = ""
+    roboflow_workflow_id: str = ""
+    roboflow_api_base: str = "https://serverless.roboflow.com"
+    roboflow_timeout_seconds: float = 45.0
+    roboflow_fallback_local: bool = True
+    roboflow_max_field_crops: int = 40
+    roboflow_max_crop_bytes: int = 2_000_000
+
+    def require_roboflow(self) -> None:
+        if not self.roboflow_enabled:
+            return
+        if not self.roboflow_api_key.strip():
+            raise RuntimeError("OPENFLOW_ROBOFLOW_API_KEY is not configured")
+        if not self.roboflow_workspace.strip():
+            raise RuntimeError("OPENFLOW_ROBOFLOW_WORKSPACE is not configured")
+        if not self.roboflow_workflow_id.strip():
+            raise RuntimeError("OPENFLOW_ROBOFLOW_WORKFLOW_ID is not configured")
+        if not self.roboflow_api_base.strip().startswith("https://"):
+            raise RuntimeError("OPENFLOW_ROBOFLOW_API_BASE must use https://")
+
     # Consent-gated local training pool (D50). Disabled capture is a global kill switch;
     # retention bounds stored crops; size/count caps protect the database from abuse.
     training_capture_enabled: bool = True
@@ -247,6 +271,24 @@ class Settings(BaseSettings):
             if missing:
                 names = ", ".join(f"OPENFLOW_{name.upper()}" for name in missing)
                 problems.append(f"{names} not configured for S3 storage")
+
+        if self.gemini_enabled and self.roboflow_enabled:
+            problems.append(
+                "enable only one of OPENFLOW_GEMINI_ENABLED / OPENFLOW_ROBOFLOW_ENABLED"
+            )
+
+        if self.roboflow_enabled:
+            key = self.roboflow_api_key.strip()
+            if not key:
+                problems.append("OPENFLOW_ROBOFLOW_API_KEY is not configured")
+            elif any(marker in key.lower() for marker in _PLACEHOLDER_SECRETS):
+                problems.append("OPENFLOW_ROBOFLOW_API_KEY still contains a placeholder value")
+            if not self.roboflow_workspace.strip():
+                problems.append("OPENFLOW_ROBOFLOW_WORKSPACE is not configured")
+            if not self.roboflow_workflow_id.strip():
+                problems.append("OPENFLOW_ROBOFLOW_WORKFLOW_ID is not configured")
+            if not self.roboflow_api_base.strip().startswith("https://"):
+                problems.append("OPENFLOW_ROBOFLOW_API_BASE must use https://")
 
         if self.gemini_enabled:
             key = self.gemini_api_key.strip()
