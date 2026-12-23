@@ -20,6 +20,7 @@ handwriting file ends in `.onnx`; install the optional `requirements-onnx.txt`
 | `template_v1_preview.png` | Blank rendering of the provisional template from `tools/synthetic_form.py`. Required as orientation-matching reference (D46). |
 | `template_mcb_v2.json` | Default real M CB pages 01/04 template `v2-mcb-2026` (D48): 43 fields, canonical 1000x1414, checkbox/date boxes and required `reference_image`. |
 | `template_mcb_v2_reference.png` | Blank reference scan for the default template; used for orientation matching and D51 added-ink isolation. |
+| `template_mcb_v4_reference.png` | Blank canonical reference (1000x1414) of page 04 ("Specimen Signature & Account Operation"), rendered from the supplied blank PDF (D55/D56 context). Annotation/visual reference only: no page-04 runtime template or field contract exists yet; the detected printed frame is x=46, y=254, 900x1109. |
 | `digit_mlp_v1.npz` | Local digit classifier `digit-mlp-v1`: 784-96-10 ReLU MLP, float32 weights. Trained offline from MNIST + synthetic system-font glyphs; MNIST test accuracy 0.9770. |
 | `checkbox_calibration_v1.json` | Checkbox ink threshold/scale calibration `checkbox-calibration-v1`; ships D46 defaults (threshold 0.03, scale 0.02) until measured labelled samples exist. |
 | `handwriting_line_v1.npz` | Local Burmese handwriting line recognizer `handwriting-line-v1`: 512-input (16x32 window) MLP with greedy collapse decoding over a Myanmar vocabulary. Bootstrapped offline from synthetic Myanmar system-font lines (Pillow without `raqm` shaping); **synthetic bootstrap only, not a real-handwriting accuracy claim**. |
@@ -33,6 +34,7 @@ handwriting file ends in `.onnx`; install the optional `requirements-onnx.txt`
 | `template_v1_preview.png` | `afdff2e14381806ca0775c14174e8ea61e577941ea9a0e5b7110389bc097aeef` |
 | `template_mcb_v2.json` | `1ade91f3714a681a58471ec3e77b5f9ab58699190628e5fe41fe4035f041c59f` |
 | `template_mcb_v2_reference.png` | `e8d95a14f8aebbe6e862eb095399dfe92e0ea4f383c79f6bcb8c5102f89486c8` |
+| `template_mcb_v4_reference.png` | `3cae608bf8a439d64506de6926cef8afb561ed690226c87dd469af93ae9c2213` |
 | `digit_mlp_v1.npz` | `defc2c3723576c2cced81573c4c1c89b7b38c64aff599cfb772eb75bebd65836` |
 | `checkbox_calibration_v1.json` | `d881fc21c23c5772bd640152dadb8125514f15ad5b7f5e64413f8a50b334af72` |
 | `handwriting_line_v1.npz` | `225357bcba547ddaac27fbdc82a163e5bf75d9647a5654470ca748c949679fd7` |

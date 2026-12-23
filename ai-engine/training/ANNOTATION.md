@@ -64,7 +64,10 @@ remain useful for detection and future models.
 
 Page 04 ("Specimen Signature & Account Operation") is **not** part of the runtime
 45-field contract and has no calibrated template yet. These classes are for dataset
-collection only; adding them to the runtime needs a new template and decision.
+collection only; adding them to the runtime needs a new template and decision. The
+blank canonical reference is `models/template_mcb_v4_reference.png` (1000x1414, printed
+frame x=46 y=254 900x1109); draw boxes against it by hand until a filled sample is
+available for calibration.
 
 | Group | Classes |
 |-------|---------|
