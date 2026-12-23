@@ -35,7 +35,7 @@ engine. Nothing here is imported by the deployed backend or `pipeline/`.
 |------|---------|
 | `prepare_recognition_dataset.py` | Build inference-consistent line crops, label files and `my_dict.txt` from an approved D50 ZIP or a form/label JSONL manifest |
 | `import_roboflow_yolo.py` | Convert a Roboflow YOLO export + text manifest into a recognition dataset (form-grouped split) |
-| `ANNOTATION.md`, `roboflow_classes.txt`, `roboflow_classes.json` | Roboflow class list and annotation rules for the M CB form |
+| `ANNOTATION.md`, `roboflow_classes.txt`, `roboflow_classes.json` | Roboflow class list (77 classes across pages 01 and 04) and annotation rules for the M CB form |
 | `train_ctc_recognizer.py` | Train the CNN+BiLSTM+CTC model on GPU, report CER, save checkpoint / optional ONNX |
 | `metrics.py` | CER, WER and exact-match helpers |
 | `colab_handwriting_training.ipynb` | Starter Colab notebook (T4) |

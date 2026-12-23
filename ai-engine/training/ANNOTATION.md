@@ -3,9 +3,10 @@
 Class names come from the runtime contract and must match exactly. The ready-to-use
 lists live beside this file:
 
-- `roboflow_classes.txt` - the 43 classes on the page (one per line, template order).
-- `roboflow_classes.json` - each class with its kind, allowed checkbox options and
-  whether it can carry a handwriting suggestion (`handwriting_capable`).
+- `roboflow_classes.txt` - all 77 classes for page 01 + page 04 (one per line).
+- `roboflow_classes.json` - each class with its page, kind, allowed checkbox options,
+  `handwriting_capable` (runtime D51), `runtime_contract` and `text_label` (needs a
+  transcription).
 
 The canonical 45-field contract also has `branch` (taken from the uploader's profile,
 never annotated) and `initial_deposit` (not on the real M CB template). Do not annotate
@@ -58,6 +59,28 @@ Checkbox groups: `account_type`, `account_type_2`, `account_type_3`, `currency`,
 
 They are not in the D51 handwriting list, so the recognition importer skips them. They
 remain useful for detection and future models.
+
+## Page 04 classes (34, annotation-only)
+
+Page 04 ("Specimen Signature & Account Operation") is **not** part of the runtime
+45-field contract and has no calibrated template yet. These classes are for dataset
+collection only; adding them to the runtime needs a new template and decision.
+
+| Group | Classes |
+|-------|---------|
+| Header / account | `specimen_date` (date), `signatory_count` (One/Two/Other), `account_no_1`, `account_no_2` (digits), `mode_of_operations` (Singly/Any Two/All Compulsory/Other) |
+| Co-applicants 0-3 (0 = the unnumbered first) | `co_applicant_<n>_name`, `co_applicant_<n>_nrc`, `co_applicant_<n>_customer_id` (text/ID - transcribe), `co_applicant_<n>_signature`, `co_applicant_<n>_photo` (not text) |
+| Bank use | `account_opening_date` (date), `received_by_signature`, `received_by_staff_name`, `received_by_staff_id`, `received_by_staff_refer_id`, `verified_by_signature`, `verified_by_staff_name`, `verified_by_staff_id`, `branch_name` |
+
+Rules:
+
+- Box the writing area (or the printed signature/photo rectangle for those classes),
+  not the printed caption.
+- Signatures and photos are detection-only; never transcribe them as text.
+- Text-bearing page-04 classes (`*_name`, `*_nrc`, `*_customer_id`, staff fields,
+  `branch_name`, account numbers, dates) can later feed recognition if the contract is
+  extended; they are not in the D51 handwriting list today.
+- Checkbox groups get one box around the whole group.
 
 ## Export and import
 

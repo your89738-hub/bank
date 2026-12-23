@@ -1,125 +1,183 @@
 {
   "full_name": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "nrc_number": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "date_of_birth": {
+    "page": 1,
     "kind": "date_digits",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "phone_number": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "address": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "account_type": {
+    "page": 1,
     "kind": "checkbox_group",
     "options": [
       "Savings",
       "Current",
       "Call"
     ],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "form_date": {
+    "page": 1,
     "kind": "date_digits",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "currency": {
+    "page": 1,
     "kind": "checkbox_group",
     "options": [
       "MMK",
       "FCY"
     ],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "product_name": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "account_type_2": {
+    "page": 1,
     "kind": "checkbox_group",
     "options": [
       "Savings",
       "Current",
       "Call"
     ],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "account_type_3": {
+    "page": 1,
     "kind": "checkbox_group",
     "options": [
       "Savings",
       "Current",
       "Call"
     ],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "father_name": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "gender": {
+    "page": 1,
     "kind": "checkbox_group",
     "options": [
       "Male",
       "Female"
     ],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "marital_status": {
+    "page": 1,
     "kind": "checkbox_group",
     "options": [
       "Single",
       "Married",
       "Other"
     ],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "nationality": {
+    "page": 1,
     "kind": "checkbox_group",
     "options": [
       "Myanmar",
       "Other"
     ],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "email": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "passport_number": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "passport_expiry_place": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "visa_expiry_date": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "education": {
+    "page": 1,
     "kind": "checkbox_group",
     "options": [
       "Undergraduate",
@@ -127,14 +185,20 @@
       "Post Graduate",
       "Other"
     ],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "permanent_address": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "occupation": {
+    "page": 1,
     "kind": "checkbox_group",
     "options": [
       "Employed",
@@ -146,24 +210,36 @@
       "Dependent/Housewife",
       "Other"
     ],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "sector": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "company_name": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "designation": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "source_of_income": {
+    "page": 1,
     "kind": "checkbox_group",
     "options": [
       "Salary",
@@ -172,9 +248,12 @@
       "Investment",
       "Other"
     ],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "estimated_annual_income": {
+    "page": 1,
     "kind": "checkbox_group",
     "options": [
       "<1 Mil",
@@ -183,86 +262,417 @@
       "10-25 Mil",
       "> 25 Mil"
     ],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "minor_name": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "minor_nrc": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "minor_date_of_birth": {
+    "page": 1,
     "kind": "date_digits",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": false
   },
   "minor_relationship": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "nominee_name": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "nominee_account_number": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "nominee_nrc": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "nominee_mobile": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "nominee_address": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "nominee_relationship": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "introducer_name": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "introducer_nrc": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "introducer_account_number": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "introducer_2_name": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": true
+    "handwriting_capable": true,
+    "runtime_contract": true,
+    "text_label": true
   },
   "introducer_2_nrc": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
   },
   "introducer_2_account_number": {
+    "page": 1,
     "kind": "manual",
     "options": [],
-    "handwriting_capable": false
+    "handwriting_capable": false,
+    "runtime_contract": true,
+    "text_label": true
+  },
+  "specimen_date": {
+    "page": 4,
+    "kind": "date",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "signatory_count": {
+    "page": 4,
+    "kind": "checkbox_group",
+    "options": [
+      "One",
+      "Two",
+      "Other"
+    ],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "account_no_1": {
+    "page": 4,
+    "kind": "digits",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "account_no_2": {
+    "page": 4,
+    "kind": "digits",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "mode_of_operations": {
+    "page": 4,
+    "kind": "checkbox_group",
+    "options": [
+      "Singly",
+      "Any Two",
+      "All Compulsory",
+      "Other"
+    ],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "co_applicant_0_name": {
+    "page": 4,
+    "kind": "text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_0_nrc": {
+    "page": 4,
+    "kind": "id_text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_0_signature": {
+    "page": 4,
+    "kind": "signature",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "co_applicant_0_customer_id": {
+    "page": 4,
+    "kind": "id_text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_0_photo": {
+    "page": 4,
+    "kind": "photo",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "co_applicant_1_name": {
+    "page": 4,
+    "kind": "text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_1_nrc": {
+    "page": 4,
+    "kind": "id_text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_1_signature": {
+    "page": 4,
+    "kind": "signature",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "co_applicant_1_customer_id": {
+    "page": 4,
+    "kind": "id_text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_1_photo": {
+    "page": 4,
+    "kind": "photo",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "co_applicant_2_name": {
+    "page": 4,
+    "kind": "text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_2_nrc": {
+    "page": 4,
+    "kind": "id_text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_2_signature": {
+    "page": 4,
+    "kind": "signature",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "co_applicant_2_customer_id": {
+    "page": 4,
+    "kind": "id_text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_2_photo": {
+    "page": 4,
+    "kind": "photo",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "co_applicant_3_name": {
+    "page": 4,
+    "kind": "text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_3_nrc": {
+    "page": 4,
+    "kind": "id_text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_3_signature": {
+    "page": 4,
+    "kind": "signature",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "co_applicant_3_customer_id": {
+    "page": 4,
+    "kind": "id_text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "co_applicant_3_photo": {
+    "page": 4,
+    "kind": "photo",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "account_opening_date": {
+    "page": 4,
+    "kind": "date",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "received_by_signature": {
+    "page": 4,
+    "kind": "signature",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "received_by_staff_name": {
+    "page": 4,
+    "kind": "text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "received_by_staff_id": {
+    "page": 4,
+    "kind": "id_text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "received_by_staff_refer_id": {
+    "page": 4,
+    "kind": "id_text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "verified_by_signature": {
+    "page": 4,
+    "kind": "signature",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": false
+  },
+  "verified_by_staff_name": {
+    "page": 4,
+    "kind": "text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "verified_by_staff_id": {
+    "page": 4,
+    "kind": "id_text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
+  },
+  "branch_name": {
+    "page": 4,
+    "kind": "text",
+    "options": [],
+    "handwriting_capable": false,
+    "runtime_contract": false,
+    "text_label": true
   }
 }
