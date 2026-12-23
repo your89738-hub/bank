@@ -37,6 +37,7 @@ engine. Nothing here is imported by the deployed backend or `pipeline/`.
 | `import_roboflow_yolo.py` | Convert a Roboflow YOLO export + text manifest into a recognition dataset (form-grouped split) |
 | `ANNOTATION.md`, `roboflow_classes.txt`, `roboflow_classes.json` | Roboflow class list (77 classes across pages 01 and 04) and annotation rules for the M CB form |
 | `train_ctc_recognizer.py` | Train the CNN+BiLSTM+CTC model on GPU, report CER, save checkpoint / optional ONNX |
+| `bootstrap_english_model.py` | Synthetic Latin-font bootstrap for an English handwriting artifact (plumbing only) |
 | `metrics.py` | CER, WER and exact-match helpers |
 | `colab_handwriting_training.ipynb` | Starter Colab notebook (T4) |
 | `requirements-colab.txt` | Extra Colab packages (torch ships with Colab) |
@@ -75,6 +76,36 @@ so recognition needs the text from somewhere:
 **Privacy:** uploading real forms to Roboflow needs the bank's authorisation and
 data-processing terms, and the D17/D20 evaluation corpus must never be uploaded or used
 for training.
+
+## English handwriting
+
+English/Latin handwriting uses the **same** pipeline: `my_dict.txt` is generated from
+the labels, so a Latin dictionary needs no code change. Two cautions:
+
+- The shipped `handwriting_line_v1.npz` is Myanmar-only. Train an English (or mixed)
+  artifact and approve it through `pipeline.model_registry`; never overwrite the active
+  model without review.
+- The backend accepts English suggestions for the same 15 D51 fields with the same
+  `handwriting_suggested` / `human_verification_required` warnings.
+
+```bash
+# Synthetic Latin-font bootstrap (plumbing only; strips spaces for the MLP)
+python training/bootstrap_english_model.py --output /content/english_handwriting_line_v1.npz
+
+# Real English training: Roboflow YOLO (class = field) + exact English transcriptions
+python training/import_roboflow_yolo.py --export /content/roboflow-export \
+    --transcriptions /content/english_manifest.jsonl --output /content/handwriting \
+    --regroup --form-pattern "^(FORM\\d+)"
+python training/train_ctc_recognizer.py --train-labels /content/handwriting/rec_gt_train.txt \
+    --val-labels /content/handwriting/rec_gt_val.txt --dict /content/handwriting/my_dict.txt \
+    --output /content/handwriting/english_ctc.pt --epochs 40 --batch-size 16
+```
+
+The BiLSTM CTC model is the CPU-friendly default and can learn word spaces; TrOCR is
+another option for Latin (its pretrained vocabulary is Latin) but is much slower on CPU.
+Do not mix scripts in one model unless the dictionary covers both, and evaluate each
+script separately. Start with ~1,000 transcribed lines, preferably 5,000+, with a
+form-grouped holdout.
 
 ## Data formats
 
