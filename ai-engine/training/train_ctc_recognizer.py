@@ -24,6 +24,7 @@ import argparse
 import json
 import math
 import random
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,12 @@ import numpy as np
 import torch
 from torch import nn
 from torch.utils.data import DataLoader, Dataset
+
+# `python training/train_ctc_recognizer.py` puts training/ on sys.path, not the
+# ai-engine root, so add the root before importing the training package.
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from training.metrics import aggregate_character_error_rate
 
