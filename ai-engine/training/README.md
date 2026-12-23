@@ -37,6 +37,7 @@ engine. Nothing here is imported by the deployed backend or `pipeline/`.
 | `import_roboflow_yolo.py` | Convert a Roboflow YOLO export + text manifest into a recognition dataset (form-grouped split) |
 | `import_lines.py` | Import a generic line dataset (CSV/JSONL `image,text,group`, e.g. IAM) with a group-safe split |
 | `convert_iam.py` | Convert IAM `lines.txt` + line images to the `image,text,group` CSV |
+| `convert_iam_words.py` | Convert an IAM `words.txt` + word-image mirror to the same CSV |
 | `ANNOTATION.md`, `roboflow_classes.txt`, `roboflow_classes.json` | Roboflow class list (77 classes across pages 01 and 04) and annotation rules for the M CB form |
 | `train_ctc_recognizer.py` | Train the CNN+BiLSTM+CTC model on GPU, report CER, save checkpoint / optional ONNX |
 | `bootstrap_english_model.py` | Synthetic Latin-font bootstrap for an English handwriting artifact (plumbing only) |
@@ -89,6 +90,14 @@ format is handled by the converter:
 ```bash
 python training/convert_iam.py --iam-root /content/iam --output-csv /content/iam_lines.csv
 python training/import_lines.py --csv /content/iam_lines.csv --output /content/handwriting
+```
+
+If the mirror ships only word images plus `words.txt` (no line metadata):
+
+```bash
+python training/convert_iam_words.py --iam-root /kaggle/input/iam-handwriting-word-database \
+    --output-csv /content/iam_words.csv
+python training/import_lines.py --csv /content/iam_words.csv --output /content/handwriting
 python training/train_ctc_recognizer.py --train-labels /content/handwriting/rec_gt_train.txt \
     --val-labels /content/handwriting/rec_gt_val.txt --dict /content/handwriting/my_dict.txt \
     --output /content/handwriting/line_ctc.pt --export-onnx /content/handwriting/line_ctc.onnx \
