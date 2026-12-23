@@ -460,3 +460,99 @@ def test_training_consent_withdrawal_reports_audit_without_pii(audit) -> None:
         "training_consent": False,
         "erased_samples": 0,
     }
+
+
+# ------------------------------------------------------------ D55 multi-page forms
+
+
+def append_page(
+    headers: dict[str, str],
+    form_id: str,
+    data: bytes = PNG + b"page-2",
+    *,
+    filename: str = "page-04.png",
+):
+    return client.post(
+        f"/api/forms/{form_id}/pages",
+        params={"filename": filename},
+        content=data,
+        headers={**headers, "Content-Type": "application/octet-stream"},
+    )
+
+
+def test_append_page_keeps_one_form_with_two_pages(forms, storage, audit) -> None:
+    form_id = upload(clerk_headers()).json()["form_id"]
+
+    response = append_page(clerk_headers(), form_id)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["form_id"] == form_id
+    assert body["page_count"] == 2
+    assert [page["index"] for page in body["pages"]] == [0, 1]
+    assert body["pages"][0]["original_filename"] == "scan.png"
+    assert body["pages"][1]["original_filename"] == "page-04.png"
+    assert len(forms.documents) == 1
+    assert len(forms.documents[0]["pages"]) == 1
+
+    primary = client.get(f"/api/forms/{form_id}/file", headers=clerk_headers())
+    page_zero = client.get(f"/api/forms/{form_id}/pages/0/file", headers=clerk_headers())
+    second = client.get(f"/api/forms/{form_id}/pages/1/file", headers=clerk_headers())
+    assert primary.content == PNG
+    assert page_zero.content == PNG
+    assert second.content == PNG + b"page-2"
+    assert second.headers["cache-control"] == "no-store"
+    assert second.headers["content-type"] == "image/png"
+    assert (
+        client.get(f"/api/forms/{form_id}/pages/2/file", headers=clerk_headers()).status_code
+        == 404
+    )
+    event = next(
+        item
+        for item in audit.events
+        if item["detail"].get("operation") == "append_page"
+    )
+    assert event["entity_id"] == form_id
+    assert event["detail"]["page_index"] == 1
+    assert event["detail"]["page_count"] == 2
+    assert "page-04.png" not in json.dumps(event["detail"])
+
+
+def test_only_the_owner_can_append_a_page(forms) -> None:
+    form_id = upload(clerk_headers()).json()["form_id"]
+
+    assert append_page(other_headers(), form_id).status_code == 404
+    assert append_page(admin_headers(), form_id).status_code == 403
+    assert append_page(clerk_headers(), "FRM-2026-MISSING").status_code == 404
+    assert forms.documents[0].get("pages", []) == []
+
+
+def test_append_page_rejects_duplicates_and_closed_forms(forms) -> None:
+    form_id = upload(clerk_headers()).json()["form_id"]
+
+    assert append_page(clerk_headers(), form_id, PNG).status_code == 409
+    assert append_page(clerk_headers(), form_id).status_code == 201
+    assert append_page(clerk_headers(), form_id).status_code == 409
+
+    forms.documents[0]["status"] = RecordStatus.APPROVED.value
+    assert append_page(clerk_headers(), form_id, PNG + b"closed").status_code == 409
+
+
+def test_append_page_enforces_the_page_limit(forms) -> None:
+    form_id = upload(clerk_headers()).json()["form_id"]
+
+    for index in range(3):
+        assert append_page(clerk_headers(), form_id, PNG + bytes([index])).status_code == 201
+
+    body = client.get(f"/api/forms/{form_id}", headers=clerk_headers()).json()
+    assert body["page_count"] == 4
+    assert append_page(clerk_headers(), form_id, PNG + b"too-many").status_code == 409
+
+
+def test_append_page_validates_the_upload_like_the_primary(storage, monkeypatch) -> None:
+    form_id = upload(clerk_headers()).json()["form_id"]
+
+    assert append_page(clerk_headers(), form_id, b"not an image").status_code == 415
+    assert append_page(clerk_headers(), form_id, b"").status_code == 400
+    monkeypatch.setattr(forms_api, "MAX_UPLOAD_BYTES", 64)
+    assert append_page(clerk_headers(), form_id, PNG * 4).status_code == 413

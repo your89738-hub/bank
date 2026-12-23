@@ -11,11 +11,11 @@ must match it, including the binding decisions D1–D51.
 
 | Item | State |
 |------|-------|
-| Specification | v2.19 - decisions D1-D54 recorded (D50/D51 2026-12-18; D52/D53 cloud assists 2026-12-21/22, rescinded by D54 2026-12-23) |
+| Specification | v2.20 - decisions D1-D55 recorded (D50/D51 2026-12-18; D52/D53 rescinded by D54 2026-12-23; D55 multi-page forms 2026-12-23) |
 | Implementation | Phases 1–10 done (2026-12-14 … 2026-12-17) |
 | Database | MongoDB Atlas - database `openflow`, eleven collections with indexes (D31; `training_samples` added by D50) |
 | Auth | Argon2id + JWT, admin/user roles, audit trail (D33) |
-| Uploads | Raw-body image upload, local or S3/MinIO storage, per-owner dedupe, preview and soft delete (D38) |
+| Uploads | Raw-body image upload, local or S3/MinIO storage, per-owner dedupe, preview and soft delete (D38) | Multi-page scans per form with owner-only page append and page tabs in the preview (D55).
 | Extraction | OpenCV page alignment with illumination-normalized detection and reference-image orientation matching, local SIFT feature-homography fallback for real photos with low-confidence cap (D49), single template with required reference image (45-field M CB `v2-mcb-2026` default per D48), local digit MLP + active model registry with SHA-256, checkbox/vocabulary reading with calibrated artifact, local Burmese handwriting line suggestions for 15 selected text fields requiring human verification (D18 amended by D51, `openflow-ai-0.7.0`), D28 evaluation harness
 | Validation | Synchronous extraction endpoints, stage tracking, cross-field validation, encrypted drafts and scan-plus-draft Uploads preview; D46 warning mappings, gap/orientation fail-safes and low-confidence highlighting, including all feature-aligned photo fields below 0.75 (D40, D46, D49) D51 adds `handwriting_suggested` + `human_verification_required` warnings and accepts manual values only with the matching warning for selected fields. |
 | Verification | Owner-only approval/rejection, encrypted customer records, field-by-field change log, stage and audit tracking, editable scan-beside-fields screen (D41) Approved consented forms trigger best-effort encrypted training capture after approval (D50); every machine suggestion remains human-verified. |

@@ -17,6 +17,7 @@ import {
   BRANCHES,
   type Branch,
   type Extraction,
+  type FormPage,
   type FormRow,
   type Page,
   type RecordStatus,
@@ -25,6 +26,7 @@ import {
 } from '../types'
 
 const PAGE_SIZE = 10
+const MAX_FORM_PAGES = 4
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/tiff', 'image/webp']
 const ACCEPTED_PATTERN = /\.(png|jpe?g|tiff?|webp)$/i
@@ -49,6 +51,7 @@ type FormPreviewProps = {
   onClose: () => void
   onDeleted: () => void
   onVerified: (result: VerificationResult) => void
+  onPagesChanged: (row: FormRow) => void
 }
 
 function FormPreview({
@@ -58,6 +61,7 @@ function FormPreview({
   onClose,
   onDeleted,
   onVerified,
+  onPagesChanged,
 }: FormPreviewProps) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -67,12 +71,22 @@ function FormPreview({
   const [extractionLoading, setExtractionLoading] = useState(true)
   const [extracting, setExtracting] = useState(false)
   const [extractionError, setExtractionError] = useState<string | null>(null)
+  const [pages, setPages] = useState<FormPage[]>(row.pages ?? [])
+  const [pageIndex, setPageIndex] = useState(0)
+  const [addingPage, setAddingPage] = useState(false)
+  const pageInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    setPages(row.pages ?? [])
+    setPageIndex(0)
+  }, [row.form_id])
 
   useEffect(() => {
     let active = true
     let objectUrl: string | null = null
-    api
-      .formBlob(row.form_id)
+    const pending =
+      pageIndex === 0 ? api.formBlob(row.form_id) : api.formPageBlob(row.form_id, pageIndex)
+    pending
       .then((blob) => {
         objectUrl = URL.createObjectURL(blob)
         if (active) {
@@ -92,7 +106,7 @@ function FormPreview({
         URL.revokeObjectURL(objectUrl)
       }
     }
-  }, [row.form_id])
+  }, [row.form_id, pageIndex])
 
   useEffect(() => {
     let active = true
@@ -134,6 +148,29 @@ function FormPreview({
       )
     } finally {
       setExtracting(false)
+    }
+  }
+
+  const addPage = async (file: File) => {
+    if (!ACCEPTED_TYPES.includes(file.type) && !ACCEPTED_PATTERN.test(file.name)) {
+      setError('Choose a PNG, JPEG, TIFF or WebP image of the next page.')
+      return
+    }
+    if (file.size === 0 || file.size > MAX_UPLOAD_BYTES) {
+      setError('The page must be a non-empty image of 25 MB or smaller.')
+      return
+    }
+    setAddingPage(true)
+    setError(null)
+    try {
+      const updated = await api.appendFormPage(row.form_id, file)
+      setPages(updated.pages)
+      setPageIndex(updated.page_count - 1)
+      onPagesChanged(updated)
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not add the page.')
+    } finally {
+      setAddingPage(false)
     }
   }
 
@@ -210,13 +247,56 @@ function FormPreview({
         </div>
       )}
 
+      <div className="page-tabs" role="tablist" aria-label="Form pages">
+        {pages.map((page) => (
+          <button
+            key={page.index}
+            type="button"
+            role="tab"
+            aria-selected={page.index === pageIndex}
+            className={`page-tab${page.index === pageIndex ? ' active' : ''}`}
+            onClick={() => setPageIndex(page.index)}
+          >
+            Page {page.index + 1}
+          </button>
+        ))}
+        {canVerify && (
+          <>
+            <input
+              ref={pageInputRef}
+              type="file"
+              accept={ACCEPTED_TYPES.join(',')}
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (file) {
+                  void addPage(file)
+                }
+                event.target.value = ''
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm add-page-btn"
+              onClick={() => pageInputRef.current?.click()}
+              disabled={addingPage || pages.length >= MAX_FORM_PAGES}
+            >
+              {addingPage ? 'Adding page...' : 'Add page'}
+            </button>
+          </>
+        )}
+      </div>
+
       <div className="form-preview-layout">
         <div className="form-preview">
           {url ? (
-            <img src={url} alt={`Scanned form ${row.original_filename}`} />
+            <img
+              src={url}
+              alt={`Scanned form ${pages[pageIndex]?.original_filename ?? row.original_filename}`}
+            />
           ) : (
             <span className="muted">
-              {error ? 'The scan could not be shown.' : 'Loading the scan…'}
+              {error ? 'The scan could not be shown.' : 'Loading the scan...'}
             </span>
           )}
         </div>
@@ -306,6 +386,7 @@ function FormPreview({
           label="Training pool"
           value={row.training_consent ? 'Consent given' : 'Not opted in'}
         />
+        <Field label="Pages" value={String(pages.length)} />
       </div>
     </Modal>
   )
@@ -355,33 +436,53 @@ export function UploadsPage({ user }: UploadsPageProps) {
     void load()
   }, [load])
 
-  const upload = async (file: File) => {
+  const upload = async (files: File[]) => {
     setError(null)
     setNotice(null)
-    if (!ACCEPTED_TYPES.includes(file.type) && !ACCEPTED_PATTERN.test(file.name)) {
-      setError('Choose a PNG, JPEG, TIFF or WebP image of a scanned form.')
+    if (files.length === 0) {
       return
     }
-    if (file.size === 0) {
-      setError('That file is empty.')
+    if (files.length > MAX_FORM_PAGES) {
+      setError(`A form can have at most ${MAX_FORM_PAGES} pages.`)
       return
     }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setError('Scanned forms must be 25 MB or smaller.')
-      return
+    for (const file of files) {
+      if (!ACCEPTED_TYPES.includes(file.type) && !ACCEPTED_PATTERN.test(file.name)) {
+        setError('Choose PNG, JPEG, TIFF or WebP images of the scanned form pages.')
+        return
+      }
+      if (file.size === 0) {
+        setError('One of the files is empty.')
+        return
+      }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        setError('Each scanned page must be 25 MB or smaller.')
+        return
+      }
     }
 
+    const [primary, ...extraPages] = files
     setUploading(true)
     try {
-      const row = await api.uploadForm(file, trainingConsent)
+      let row = await api.uploadForm(primary, trainingConsent)
       setTrainingConsent(false)
+      let pageWarning: string | null = null
+      for (const extra of extraPages) {
+        try {
+          row = await api.appendFormPage(row.form_id, extra)
+        } catch (cause) {
+          pageWarning =
+            cause instanceof ApiError ? cause.message : 'Could not add a page.'
+          break
+        }
+      }
       if (row.duplicate) {
-        setNotice(`${row.form_id} was already uploaded — showing the existing form.`)
+        setNotice(`${row.form_id} was already uploaded - showing the existing form.`)
       } else {
         try {
           const extraction = await api.extractForm(row.form_id)
           setNotice(
-            `${row.form_id} uploaded and extracted (attempt ${extraction.attempt}). Human verification is still required.`,
+            `${row.form_id} uploaded with ${row.page_count} page(s) and extracted (attempt ${extraction.attempt}). Human verification is still required.`,
           )
         } catch (cause) {
           const detail = cause instanceof ApiError ? cause.message : 'extraction failed.'
@@ -389,6 +490,9 @@ export function UploadsPage({ user }: UploadsPageProps) {
             `${row.form_id} was uploaded, but extraction did not complete: ${detail} Open the form to retry.`,
           )
         }
+      }
+      if (pageWarning) {
+        setError(`${row.form_id}: ${pageWarning}`)
       }
       if (page === 1) {
         await load()
@@ -405,9 +509,9 @@ export function UploadsPage({ user }: UploadsPageProps) {
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
     setDragOver(false)
-    const file = event.dataTransfer.files?.[0]
-    if (file) {
-      void upload(file)
+    const files = Array.from(event.dataTransfer.files ?? [])
+    if (files.length > 0) {
+      void upload(files)
     }
   }
 
@@ -497,8 +601,11 @@ export function UploadsPage({ user }: UploadsPageProps) {
           <span className="dropzone-icon">
             <CloudUploadIcon size={26} />
           </span>
-          <strong>{uploading ? 'Uploading and extracting the scan…' : 'Drop a scanned form here'}</strong>
-          <span>or click to choose a PNG, JPEG, TIFF or WebP image · up to 25 MB</span>
+          <strong>{uploading ? 'Uploading and extracting the scan...' : 'Drop scanned form pages here'}</strong>
+          <span>
+            or click to choose PNG, JPEG, TIFF or WebP images (page 01 first, up to{' '}
+            {MAX_FORM_PAGES} pages) - 25 MB each
+          </span>
           <span className="dropzone-branch">
             {user.branch ? (
               <>
@@ -512,11 +619,12 @@ export function UploadsPage({ user }: UploadsPageProps) {
             ref={inputRef}
             type="file"
             accept={ACCEPTED_TYPES.join(',')}
+            multiple
             hidden
             onChange={(event) => {
-              const file = event.target.files?.[0]
-              if (file) {
-                void upload(file)
+              const files = Array.from(event.target.files ?? [])
+              if (files.length > 0) {
+                void upload(files)
               }
               event.target.value = ''
             }}
@@ -654,6 +762,10 @@ export function UploadsPage({ user }: UploadsPageProps) {
           onClose={() => setSelected(null)}
           onDeleted={() => {
             setSelected(null)
+            void load()
+          }}
+          onPagesChanged={(updated) => {
+            setSelected(updated)
             void load()
           }}
           onVerified={(result) => {

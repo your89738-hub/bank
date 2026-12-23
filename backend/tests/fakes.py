@@ -41,7 +41,7 @@ from app.services.customers import (
     new_customer_id,
 )
 from app.services.extractions import ExtractionRow
-from app.services.forms import FormFile, FormRow
+from app.services.forms import MAX_FORM_PAGES, FormFile, FormPageRow, FormRow
 from app.services.report_repository import ExtractionData, ProcessingData, UserLabel
 from app.services.rpa_logs import RpaLogRow, RpaRepository
 from app.services.training_pool import TrainingPoolRepository
@@ -747,6 +747,25 @@ class FakeFormRepository:
 
     @staticmethod
     def _row(document: dict) -> FormRow:
+        pages = [
+            FormPageRow(
+                index=0,
+                original_filename=document["original_filename"],
+                content_type=document["content_type"],
+                size_bytes=document["size_bytes"],
+                created_at=document["created_at"],
+            )
+        ]
+        for offset, page in enumerate(document.get("pages") or [], start=1):
+            pages.append(
+                FormPageRow(
+                    index=offset,
+                    original_filename=page["original_filename"],
+                    content_type=page["content_type"],
+                    size_bytes=page["size_bytes"],
+                    created_at=page["created_at"],
+                )
+            )
         return FormRow(
             id=document["_id"],
             form_id=document["form_id"],
@@ -758,6 +777,8 @@ class FakeFormRepository:
             owner_id=document["owner_id"],
             created_at=document["created_at"],
             training_consent=bool(document.get("training_consent", False)),
+            pages=pages,
+            page_count=len(pages),
         )
 
     async def find_duplicate(self, owner_id: str, sha256: str) -> FormRow | None:
@@ -878,6 +899,79 @@ class FakeFormRepository:
                     filename=document["original_filename"],
                     size_bytes=document["size_bytes"],
                 )
+        return None
+
+    async def append_page(
+        self,
+        *,
+        viewer: UserPublic,
+        form_id: str,
+        original_filename: str,
+        content_type: str,
+        size_bytes: int,
+        sha256: str,
+        object_key: str,
+        now: datetime | None = None,
+    ) -> FormRow | None:
+        for document in self._visible(viewer):
+            if document["form_id"] != form_id:
+                continue
+            if document["status"] != RecordStatus.DRAFT.value:
+                return None
+            pages = document.setdefault("pages", [])
+            if len(pages) >= MAX_FORM_PAGES - 1:
+                return None
+            if document["sha256"] == sha256 or any(
+                page["sha256"] == sha256 for page in pages
+            ):
+                return None
+            pages.append(
+                {
+                    "original_filename": original_filename,
+                    "content_type": content_type,
+                    "size_bytes": size_bytes,
+                    "sha256": sha256,
+                    "object_key": object_key,
+                    "created_at": now or datetime.now(UTC),
+                }
+            )
+            return self._row(document)
+        return None
+
+    async def page_has_sha(self, form_id: str, sha256: str) -> bool:
+        for document in self.documents:
+            if document["form_id"] != form_id:
+                continue
+            if document["sha256"] == sha256:
+                return True
+            return any(page["sha256"] == sha256 for page in document.get("pages") or [])
+        return False
+
+    async def get_page_file(
+        self, viewer: UserPublic, form_id: str, page_index: int
+    ) -> FormFile | None:
+        if page_index < 0:
+            return None
+        for document in self._visible(viewer):
+            if document["form_id"] != form_id:
+                continue
+            if page_index == 0:
+                return FormFile(
+                    key=document["object_key"],
+                    content_type=document["content_type"],
+                    filename=document["original_filename"],
+                    size_bytes=document["size_bytes"],
+                )
+            pages = document.get("pages") or []
+            if page_index > len(pages):
+                return None
+            page = pages[page_index - 1]
+            return FormFile(
+                key=page["object_key"],
+                content_type=page["content_type"],
+                filename=page["original_filename"],
+                size_bytes=page["size_bytes"],
+            )
         return None
 
     async def withdraw_training_consent(self, viewer: UserPublic, form_id: str) -> bool:

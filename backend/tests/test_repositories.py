@@ -705,3 +705,72 @@ def test_encryption_helpers_round_trip_and_leave_legacy_values() -> None:
     assert plain["full_name"] == "Aung Aung"
     assert plain["phone_number"] == "09771234567"
     assert decrypt_customer_fields({"full_name": "legacy"})["full_name"] == "legacy"
+
+
+def test_form_repository_appends_reference_pages_atomically() -> None:
+    owner = make_user()
+    document = make_form(form_id="FRM-2026-AAAAAA")
+    document["pages"] = [
+        {
+            "original_filename": "page-04.png",
+            "content_type": "image/png",
+            "size_bytes": 3,
+            "sha256": "b" * 64,
+            "object_key": "forms/owner/page-04.png",
+            "created_at": datetime.now(UTC),
+        }
+    ]
+    collection = FakeCollection(find_one_result=document, update_matched=1)
+    repository = FormRepository(
+        FakeDatabase(bank_forms=collection, processing_status=FakeCollection())
+    )  # type: ignore[arg-type]
+
+    row = asyncio.run(
+        repository.append_page(
+            viewer=owner,
+            form_id="FRM-2026-AAAAAA",
+            original_filename="page-05.png",
+            content_type="image/png",
+            size_bytes=4,
+            sha256="c" * 64,
+            object_key="forms/owner/page-05.png",
+        )
+    )
+
+    assert row is not None
+    assert row.page_count == 2
+    query, update = calls(collection, "update_one")[0][1:3]
+    assert query["form_id"] == "FRM-2026-AAAAAA"
+    assert query["status"] == RecordStatus.DRAFT.value
+    assert query["sha256"] == {"$ne": "c" * 64}
+    assert query["pages.sha256"] == {"$ne": "c" * 64}
+    assert query["$expr"]["$lt"][1] == 3
+    pushed = update["$push"]["pages"]
+    assert pushed["sha256"] == "c" * 64
+
+    primary = asyncio.run(repository.get_page_file(owner, "FRM-2026-AAAAAA", 0))
+    second = asyncio.run(repository.get_page_file(owner, "FRM-2026-AAAAAA", 1))
+    assert primary is not None and primary.key == document["object_key"]
+    assert second is not None and second.key == "forms/owner/page-04.png"
+    assert asyncio.run(repository.get_page_file(owner, "FRM-2026-AAAAAA", 2)) is None
+    assert asyncio.run(repository.get_page_file(owner, "FRM-2026-AAAAAA", -1)) is None
+
+    assert asyncio.run(repository.page_has_sha("FRM-2026-AAAAAA", document["sha256"]))
+    assert asyncio.run(repository.page_has_sha("FRM-2026-AAAAAA", "b" * 64))
+    assert not asyncio.run(repository.page_has_sha("FRM-2026-AAAAAA", "c" * 64))
+
+    collection.update_matched = 0
+    assert (
+        asyncio.run(
+            repository.append_page(
+                viewer=owner,
+                form_id="FRM-2026-AAAAAA",
+                original_filename="page-05.png",
+                content_type="image/png",
+                size_bytes=4,
+                sha256="c" * 64,
+                object_key="forms/owner/page-05.png",
+            )
+        )
+        is None
+    )

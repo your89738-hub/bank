@@ -73,10 +73,25 @@ class Role(DocumentMeta):
 # --- form intake -------------------------------------------------------------------
 
 
-class BankForm(DocumentMeta):
-    """Uploaded form image plus its storage reference (§5 step 1).
+class StoredFormPage(BaseModel):
+    """One attached reference page (index 1+; the primary page is on `BankForm`)."""
 
-    The image itself lives in MinIO/S3; only the reference and checksum are stored here.
+    model_config = ConfigDict(extra="forbid")
+
+    original_filename: str = Field(min_length=1, max_length=255)
+    content_type: str = Field(pattern=r"^(image/(png|jpeg|tiff|webp)|application/pdf)$")
+    size_bytes: int = Field(gt=0, le=25 * 1024 * 1024)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    object_key: str = Field(min_length=1, max_length=512)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class BankForm(DocumentMeta):
+    """Uploaded form plus its storage references (�5 step 1, D55).
+
+    The images live in MinIO/S3; only references and checksums are stored here. The
+    top-level fields describe the primary page (page 01); `pages` holds the extra
+    reference pages of the same form (page 04), capped by the API.
     """
 
     form_id: BusinessId
@@ -91,6 +106,8 @@ class BankForm(DocumentMeta):
     status: RecordStatus = RecordStatus.DRAFT
     # D50: explicit opt-in on upload; default false for legacy rows.
     training_consent: bool = False
+    # D55: additional pages of the same form, primary page first at the API level.
+    pages: list[StoredFormPage] = Field(default_factory=list)
 
 
 class ExtractedData(DocumentMeta):

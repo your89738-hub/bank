@@ -2,7 +2,7 @@
 
 **Status:** Authoritative specification — dictated by the product owner.
 **Documented:** 2026-11-27
-**Revision:** v2.19 (2026-12-23 - D54: cloud AI assists rescinded, local-only AI restored)
+**Revision:** v2.20 (2026-12-23 - D55: multi-page form uploads, one record per form)
 **Rule of this document:** This file is the reference every later change must match.
 Phase 1 began on 2026-12-14 (D29). Before that, the repository contained only this
 specification and the Flask/Bootstrap visual sample (D2), which is not the target
@@ -72,6 +72,7 @@ implementation.
 | D52 | **Bank-authorised Gemini vision assist (amends D6, D18 and A8).** The product owner confirmed the bank authorised Gemini and chose it as the primary engine; it is enabled only with `OPENFLOW_GEMINI_ENABLED=true`, `OPENFLOW_GEMINI_API_KEY` and `OPENFLOW_GEMINI_MODEL` from the environment/secret store (never repo/frontend/logs). Only per-field crops of the locally aligned canonical template page are sent (PNG inline images; never the whole scan or raw upload), limited to machine-capable fields, NRC digit groups when defined and the D51 manual text fields; manual fields outside D51 are neither sent nor accepted. Unreliable page alignment sends nothing and uses the local fail-safe. The 45-key contract is unchanged: invalid/unknown model items are dropped, confidence is Gemini score x local alignment confidence, every handwriting value keeps `handwriting_suggested:<field>` plus `human_verification_required`, values below 0.75 stay low-confidence flagged, and nothing is auto-approved. `engine_version` gains `+gemini` and `image.page.method` is `gemini_field_crops`. Any Gemini failure falls back to the local engine (marked `gemini_fallback_local` / `fallback_from: gemini`) unless fallback is disabled (then 503). Production startup validates the key, model and https base when enabled. **Accuracy is unmeasured:** mocked tests only; a D20-corpus comparison is required before any claim, and bank contracts/retention/consent terms stay outside the repo. Full record: `docs/decisions/D52-gemini-vision-assist.md`. **Extended by D53 (2026-12-22)** for the bank-authorised Roboflow EasyOCR workflow. **Rescinded by D54 (2026-12-23).** | 2026-12-21 |
 | D53 | **Bank-authorised Roboflow EasyOCR workflow (extends D52).** A second cloud provider is authorised by the product owner after the bank confirmation: `OPENFLOW_ROBOFLOW_ENABLED=true` plus key, workspace and workflow ID from the environment/secret store; only one of Gemini/Roboflow may be enabled (production validation rejects both). It keeps D52's data minimisation (only per-field crops of the locally aligned canonical page, base64 PNG inputs; never the whole scan; unreliable alignment sends nothing) and local fallback. Because EasyOCR reads text and not marks, checkbox groups are neither sent nor accepted; digit/date/NRC/handwriting crops are normalised from raw OCR text and then checked by the same 45-key contract, with invalid values dropped. Handwriting still adds `handwriting_suggested:<field>` plus `human_verification_required`; nothing is auto-approved. Metadata is `image.page.method = roboflow_field_crops`, provider `roboflow`, `engine_version` ends `+roboflow`. The API key stays in the `Authorization: Bearer` header only (never URL/log/error/repo/frontend). The live workflow response schema and Burmese handwriting accuracy are **unverified** (mocked tests only); a D20-corpus comparison is required before any claim, and bank contracts/retention terms stay outside the repo. Full record: `docs/decisions/D53-roboflow-easyocr.md`. | 2026-12-22 | **Rescinded by D54 (2026-12-23).** | 2026-12-22 |
 | D54 | **Cloud AI assists rescinded; local-only AI restored.** The product owner asked to remove the Gemini and Roboflow cloud AI designs, so D52 and D53 are rescinded: adapters, configuration, tests, env templates and runbook instructions are deleted and the backend uses `LocalExtractionEngine` only. D6/D18/A8 stand as written (with D51's local handwriting-suggestion amendment only); no field image, crop or PII goes to an external AI provider. Offline training (e.g. Colab, `ai-engine/training/`) remains allowed, but any resulting model must run locally and pass the D50/D51 registry and D28 evaluation before use. The D52/D53 records and rows stay for history, marked rescinded; the Vercel/Render hosting configuration is not affected. Full record: `docs/decisions/D54-rescind-cloud-assists.md`. | 2026-12-23 |
+| D55 | **Multi-page form uploads (one record, several scans).** The product owner wants the real M CB pages to belong to one form record: `bank_forms` keeps the primary page (page 01) in its existing top-level fields and stores additional pages in an embedded `pages` array (reference fields + created_at), so no collection/index changes are needed and soft delete keeps every blob. `POST /api/forms/{form_id}/pages?filename=...` takes the raw image body (same sniffing/25 MB cap as D38), is uploader-only (other user 404, admin 403), requires a `draft` form, caps a form at 4 pages and rejects duplicate bytes within the form; each append is audited as `upload` with `operation: append_page` and non-PII detail only. `GET /api/forms/{form_id}/pages/{page_index}/file` streams any page with owner/admin scope and `no-store`; the existing `/file` route stays page 0. Extraction remains on the primary page only: page 04 has no calibrated template and pages 02-03 are missing, so extra pages are human reference. The upload UI accepts multiple images (first = primary, rest appended) and the preview shows page tabs plus an owner-only Add page action for drafts. Page 04 fields (signatures, photos, staff fields) are not in the 45-field contract. Full record: `docs/decisions/D55-multi-page-forms.md`. | 2026-12-23 |
 
 ### Current repository layout (after D4/D5)
 
@@ -184,7 +185,7 @@ consequences, both now settled:
   fields of §6.1 plus the original scanned page next to them (D14).
 - D14 settles the layout question: **one record-detail layout** (values beside the scanned page)
   serves both the admin's per-record view and the user's §5 step-8 verification screen. D12 fixes
-  that the **user**, not the admin, performs verification and correction.
+  that the **user**, not the admin, performs verification and correction. Under D55 the detail view can switch between the attached pages of the same form; page 01 remains the extraction input.
 
 ### 4.3 Data Privacy
 
@@ -213,7 +214,7 @@ The AI processing must run locally without calling external AI APIs.
 
 | # | Step | Actor |
 |---|------|-------|
-| 1 | User uploads a handwritten bank form | Frontend |
+| 1 | User uploads a handwritten bank form (one or more pages; page 01 is primary, D55) | Frontend |
 | 2 | FastAPI receives the uploaded file | Backend |
 | 3 | OpenCV preprocesses the image and locates the field boxes of the single form template (D27) | Local AI engine |
 | 4 | Digits, checkboxes and fixed-vocabulary values are recognised; selected manual fields may get a local Burmese handwriting suggestion for human review (D18 amended by D51) | Local AI engine |
@@ -252,7 +253,7 @@ MongoDB Atlas is used with the following collections:
 | 1 | `users` | system user accounts (§4) |
 | 2 | `roles` | permission bundles assigned to accounts; managed by the admin (§4.2). Kept for future use — the admin/user class itself is `users.role` (D22). |
 | 3 | `customers` | approved customer records (§5 step 9) |
-| 4 | `bank_forms` | uploaded form images/references (§5 step 1) |
+| 4 | `bank_forms` | uploaded form images/references (�5 step 1); one row per form with extra pages embedded (D55) |
 | 5 | `extracted_data` | recognised field values + per-field confidence (§5 steps 5–7); free-text fields hold the user's entry (D18) |
 | 6 | `verification_logs` | human verification and correction events (§5 step 8) |
 | 7 | `processing_status` | per-job pipeline state (§5 steps 2–10) |

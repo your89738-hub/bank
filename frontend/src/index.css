@@ -3880,3 +3880,38 @@ a {
   max-width: 72ch;
   line-height: 1.5;
 }
+
+.page-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.page-tab {
+  padding: 6px 12px;
+  border: 1px solid #d4e2f2;
+  border-radius: 999px;
+  background: #fff;
+  color: #4a657f;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.page-tab:hover,
+.page-tab:focus-visible {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.page-tab.active {
+  border-color: var(--primary);
+  background: #eaf4ff;
+  color: var(--primary);
+}
+
+.add-page-btn {
+  margin-left: auto;
+}

@@ -23,6 +23,8 @@ from app.services.users import UserPublic
 
 BANK_FORMS = "bank_forms"
 PROCESSING_STATUS = "processing_status"
+# The M CB form has four pages; page 01 is primary and the rest are references (D55).
+MAX_FORM_PAGES = 4
 
 # Crockford-style alphabet: no I, L, O or U, so a form ID cannot be misread over a phone.
 _ID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -35,8 +37,23 @@ def new_form_id(now: datetime | None = None, *, length: int = 6) -> str:
     return f"FRM-{year}-{body}"
 
 
+class FormPageRow(BaseModel):
+    """Public metadata for one page; storage keys never reach the browser."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    index: int
+    original_filename: str
+    content_type: str
+    size_bytes: int
+    created_at: datetime
+
+
 class FormRow(BaseModel):
-    """One uploaded form as a table row. `duplicate` is only true on the upload reply."""
+    """One uploaded form as a table row. `duplicate` is only true on the upload reply.
+
+    `pages` always includes the primary page at index 0, then attached reference pages.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -52,6 +69,8 @@ class FormRow(BaseModel):
     created_at: datetime
     duplicate: bool = False
     training_consent: bool = False
+    pages: list[FormPageRow] = []
+    page_count: int = 1
 
 
 class FormFile(BaseModel):
@@ -72,6 +91,25 @@ class FormRepository:
 
     @staticmethod
     def _to_row(document: dict) -> FormRow:
+        pages = [
+            FormPageRow(
+                index=0,
+                original_filename=document["original_filename"],
+                content_type=document["content_type"],
+                size_bytes=int(document["size_bytes"]),
+                created_at=document["created_at"],
+            )
+        ]
+        for offset, page in enumerate(document.get("pages") or [], start=1):
+            pages.append(
+                FormPageRow(
+                    index=offset,
+                    original_filename=page["original_filename"],
+                    content_type=page["content_type"],
+                    size_bytes=int(page["size_bytes"]),
+                    created_at=page["created_at"],
+                )
+            )
         return FormRow(
             id=str(document["_id"]),
             form_id=document["form_id"],
@@ -83,6 +121,8 @@ class FormRepository:
             owner_id=document["owner_id"],
             created_at=document["created_at"],
             training_consent=bool(document.get("training_consent", False)),
+            pages=pages,
+            page_count=len(pages),
         )
 
     def _scope(self, viewer: UserPublic) -> dict:
@@ -273,6 +313,95 @@ class FormRepository:
             content_type=document["content_type"],
             filename=document["original_filename"],
             size_bytes=int(document["size_bytes"]),
+        )
+
+    async def append_page(
+        self,
+        *,
+        viewer: UserPublic,
+        form_id: str,
+        original_filename: str,
+        content_type: str,
+        size_bytes: int,
+        sha256: str,
+        object_key: str,
+        now: datetime | None = None,
+    ) -> FormRow | None:
+        """Atomically attach one reference page to a live draft form (D55).
+
+        Returns the updated row, or `None` when the form is closed, full or already
+        contains the same page bytes.
+        """
+        moment = now or datetime.now(UTC)
+        result = await self._collection.update_one(
+            {
+                **self._scope(viewer),
+                "form_id": form_id,
+                "status": RecordStatus.DRAFT.value,
+                "sha256": {"$ne": sha256},
+                "pages.sha256": {"$ne": sha256},
+                "$expr": {
+                    "$lt": [
+                        {"$size": {"$ifNull": ["$pages", []]}},
+                        MAX_FORM_PAGES - 1,
+                    ]
+                },
+            },
+            {
+                "$push": {
+                    "pages": {
+                        "original_filename": original_filename,
+                        "content_type": content_type,
+                        "size_bytes": size_bytes,
+                        "sha256": sha256,
+                        "object_key": object_key,
+                        "created_at": moment,
+                    }
+                },
+                "$set": {"updated_at": moment},
+            },
+        )
+        if result.matched_count != 1:
+            return None
+        document = await self._find(viewer, form_id)
+        return None if document is None else self._to_row(document)
+
+    async def page_has_sha(self, form_id: str, sha256: str) -> bool:
+        document = await self._collection.find_one(
+            {"form_id": form_id, "deleted_at": None},
+            {"sha256": True, "pages.sha256": True},
+        )
+        if document is None:
+            return False
+        if document.get("sha256") == sha256:
+            return True
+        return any(page.get("sha256") == sha256 for page in document.get("pages") or [])
+
+    async def get_page_file(
+        self, viewer: UserPublic, form_id: str, page_index: int
+    ) -> FormFile | None:
+        """Stream metadata for the primary page (0) or an attached page (1..n)."""
+        if page_index < 0:
+            return None
+        document = await self._find(viewer, form_id)
+        if document is None:
+            return None
+        if page_index == 0:
+            return FormFile(
+                key=document["object_key"],
+                content_type=document["content_type"],
+                filename=document["original_filename"],
+                size_bytes=int(document["size_bytes"]),
+            )
+        pages = document.get("pages") or []
+        if page_index > len(pages):
+            return None
+        page = pages[page_index - 1]
+        return FormFile(
+            key=page["object_key"],
+            content_type=page["content_type"],
+            filename=page["original_filename"],
+            size_bytes=int(page["size_bytes"]),
         )
 
     async def withdraw_training_consent(self, viewer: UserPublic, form_id: str) -> bool:

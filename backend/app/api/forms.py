@@ -21,6 +21,7 @@ from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
+    Path,
     Query,
     Request,
     Response,
@@ -64,7 +65,13 @@ from app.services.extraction import (
     FormNotFoundError,
 )
 from app.services.extractions import ExtractionRepository, ExtractionRow
-from app.services.forms import FormRepository, FormRow, new_form_id
+from app.services.forms import (
+    MAX_FORM_PAGES,
+    FormFile,
+    FormRepository,
+    FormRow,
+    new_form_id,
+)
 from app.services.training_pool import TrainingPoolRepository
 from app.services.users import UserRepository
 
@@ -226,6 +233,106 @@ async def _audit_upload(
     )
 
 
+@router.post(
+    "/{form_id}/pages",
+    response_model=FormRow,
+    status_code=status.HTTP_201_CREATED,
+)
+async def append_form_page(
+    form_id: str,
+    request: Request,
+    user: CurrentUser,
+    forms: Annotated[FormRepository, Depends(get_forms)],
+    storage: Annotated[StorageBackend, Depends(get_storage)],
+    audit: Annotated[AuditRepository, Depends(get_audit)],
+    users: Annotated[UserRepository, Depends(get_users)],
+    filename: Annotated[str, Query(min_length=1, max_length=255)],
+) -> FormRow:
+    """Attach one more scan of the same form (page 04 after page 01, D55)."""
+    row = await forms.get_row(user, form_id)
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Form not found"
+        )
+    if row.owner_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the uploader can add pages to this form",
+        )
+    if row.status is not RecordStatus.DRAFT:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Form has already been verified",
+        )
+    if row.page_count >= MAX_FORM_PAGES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"A form can have at most {MAX_FORM_PAGES} pages",
+        )
+
+    staged: StagedFile | None = None
+    try:
+        staged = await storage.stage(request.stream(), max_bytes=MAX_UPLOAD_BYTES)
+        kind = sniff_image(staged.head)
+        if kind is None:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail="Only PNG, JPEG, TIFF or WebP images are accepted",
+            )
+        content_type, suffix = kind
+        display_name = safe_name(filename)
+        if await forms.page_has_sha(form_id, staged.sha256):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This page is already part of the form",
+            )
+        key = storage_key(user.id, staged.sha256, suffix)
+        blob = await storage.commit(staged, key)
+        updated = await forms.append_page(
+            viewer=user,
+            form_id=form_id,
+            original_filename=display_name,
+            content_type=content_type,
+            size_bytes=blob.size_bytes,
+            sha256=blob.sha256,
+            object_key=blob.key,
+        )
+        if updated is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The form is closed or already has the maximum number of pages",
+            )
+        await audit.record(
+            action=AuditAction.UPLOAD,
+            entity="bank_forms",
+            actor_id=user.id,
+            actor_role=user.role,
+            entity_id=form_id,
+            detail={
+                "operation": "append_page",
+                "page_index": updated.page_count - 1,
+                "page_count": updated.page_count,
+                "sha256": staged.sha256,
+                "size_bytes": staged.size,
+            },
+            ip_address=_client_ip(request),
+            user_agent=request.headers.get("user-agent"),
+        )
+        return (await _with_owner_names([updated], users))[0]
+    except UploadTooLarge as error:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"The image is larger than {error.limit // (1024 * 1024)} MB",
+        ) from error
+    except EmptyUpload as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="The uploaded file is empty"
+        ) from error
+    finally:
+        if staged is not None:
+            await storage.discard(staged)
+
+
 @router.get("", response_model=FormPage)
 async def list_forms(
     user: CurrentUser,
@@ -254,19 +361,7 @@ async def list_forms(
     )
 
 
-@router.get("/{form_id}/file")
-async def read_form_file(
-    form_id: str,
-    user: CurrentUser,
-    forms: Annotated[FormRepository, Depends(get_forms)],
-    storage: Annotated[StorageBackend, Depends(get_storage)],
-) -> StreamingResponse:
-    """The original scan, for the detail view that shows it beside the values (D14)."""
-    file = await forms.get_file(user, form_id)
-    if file is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Form not found"
-        )
+async def _stream_form_file(file: FormFile, storage: StorageBackend) -> StreamingResponse:
     if not await storage.exists(file.key):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -282,6 +377,39 @@ async def read_form_file(
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.get("/{form_id}/file")
+async def read_form_file(
+    form_id: str,
+    user: CurrentUser,
+    forms: Annotated[FormRepository, Depends(get_forms)],
+    storage: Annotated[StorageBackend, Depends(get_storage)],
+) -> StreamingResponse:
+    """The primary scan (page 01), for the detail view beside the values (D14)."""
+    file = await forms.get_file(user, form_id)
+    if file is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Form not found"
+        )
+    return await _stream_form_file(file, storage)
+
+
+@router.get("/{form_id}/pages/{page_index}/file")
+async def read_form_page_file(
+    form_id: str,
+    page_index: Annotated[int, Path(ge=0)],
+    user: CurrentUser,
+    forms: Annotated[FormRepository, Depends(get_forms)],
+    storage: Annotated[StorageBackend, Depends(get_storage)],
+) -> StreamingResponse:
+    """One page by index: 0 is the primary scan, 1+ are attached reference pages (D55)."""
+    file = await forms.get_page_file(user, form_id, page_index)
+    if file is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Form page not found"
+        )
+    return await _stream_form_file(file, storage)
 
 
 async def _audit_extract(

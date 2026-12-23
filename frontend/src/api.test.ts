@@ -145,6 +145,27 @@ describe('api client', () => {
     expect(path).toBe('/api/forms?filename=scan+1.png&training_consent=true')
   })
 
+  it('appends form pages and downloads a page by index', async () => {
+    setToken('token-1')
+    fetchMock.mockResolvedValueOnce(jsonResponse({ form_id: 'FRM-1', page_count: 2 }))
+    const file = new File(['page-2'], 'page 04.png', { type: 'image/png' })
+
+    await api.appendFormPage('FRM-1', file)
+
+    const [path, init] = fetchMock.mock.calls[0] ?? []
+    expect(path).toBe('/api/forms/FRM-1/pages?filename=page+04.png')
+    expect(init?.method).toBe('POST')
+    expect(init?.body).toBe(file)
+    expect(new Headers(init?.headers).get('Content-Type')).toBeNull()
+
+    fetchMock.mockResolvedValueOnce(new Response(new Blob(['page-2']), { status: 200 }))
+    const blob = await api.formPageBlob('FRM-1', 1)
+    expect(blob).toBeInstanceOf(Blob)
+    const [pagePath, pageInit] = fetchMock.mock.calls[1] ?? []
+    expect(pagePath).toBe('/api/forms/FRM-1/pages/1/file')
+    expect(new Headers(pageInit?.headers).get('Authorization')).toBe('Bearer token-1')
+  })
+
   it('clears the token and calls the unauthorized handler on 401', async () => {
     setToken('expired-token')
     const handler = vi.fn()

@@ -258,8 +258,19 @@ export const api = {
     })
   },
 
+  appendFormPage(formId: string, file: File): Promise<FormRow> {
+    return request(withQuery(`/api/forms/${formId}/pages`, { filename: file.name }), {
+      method: 'POST',
+      body: file,
+    })
+  },
+
   formBlob(formId: string): Promise<Blob> {
     return requestBlob(`/api/forms/${formId}/file`)
+  },
+
+  formPageBlob(formId: string, pageIndex: number): Promise<Blob> {
+    return requestBlob(`/api/forms/${formId}/pages/${pageIndex}/file`)
   },
 
   extractForm(formId: string): Promise<Extraction> {

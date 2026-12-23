@@ -14,6 +14,7 @@ from app.models.documents import (
     Notification,
     ProcessingStatus,
     RpaLog,
+    StoredFormPage,
     TrainingSample,
     User,
     VerificationLog,
@@ -216,3 +217,28 @@ def test_bank_form_consent_defaults_false_and_training_sample_shape() -> None:
         expires_at=datetime.now(UTC) + timedelta(days=180),
     )
     assert sample.status is TrainingSampleStatus.PENDING
+
+
+def test_bank_form_can_carry_reference_pages() -> None:
+    form = BankForm(
+        form_id="FRM-2026-ABC123",
+        owner_id=OWNER_ID,
+        branch=Branch.MEIKTILA,
+        original_filename="page-01.png",
+        content_type="image/png",
+        size_bytes=1024,
+        sha256=SHA256,
+        bucket="bucket",
+        object_key="forms/owner/page-01.png",
+        pages=[
+            StoredFormPage(
+                original_filename="page-04.png",
+                content_type="image/png",
+                size_bytes=2048,
+                sha256="b" * 64,
+                object_key="forms/owner/page-04.png",
+            )
+        ],
+    )
+    assert form.pages[0].original_filename == "page-04.png"
+    assert form.pages[0].object_key == "forms/owner/page-04.png"

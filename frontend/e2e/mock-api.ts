@@ -170,6 +170,7 @@ type VerificationBody = {
 export type MockState = {
   user: User
   forms: FormRow[]
+  pageRequests: string[]
   customers: Customer[]
   extractions: Map<string, Extraction>
   loginAttempts: number
@@ -213,6 +214,16 @@ function makeFormRow(
     created_at: CREATED_AT,
     duplicate: false,
     training_consent: trainingConsent,
+    pages: [
+      {
+        index: 0,
+        original_filename: filename,
+        content_type: 'image/png',
+        size_bytes: PNG.length,
+        created_at: CREATED_AT,
+      },
+    ],
+    page_count: 1,
   }
 }
 
@@ -438,6 +449,50 @@ async function handle(route: Route, state: MockState): Promise<void> {
     return
   }
 
+  const appendMatch = path.match(/^\/api\/forms\/([^/]+)\/pages$/)
+  if (appendMatch && method === 'POST') {
+    const formId = decodeURIComponent(appendMatch[1] ?? '')
+    const row = state.forms.find((item) => item.form_id === formId)
+    if (!row) {
+      await json(route, { detail: 'Form not found' }, 404)
+      return
+    }
+    if (row.status !== 'draft') {
+      await json(route, { detail: 'Form has already been verified' }, 409)
+      return
+    }
+    if (row.page_count >= 4) {
+      await json(route, { detail: 'A form can have at most 4 pages' }, 409)
+      return
+    }
+    const filename = url.searchParams.get('filename') ?? 'page.png'
+    const index = row.page_count
+    row.pages.push({
+      index,
+      original_filename: filename,
+      content_type: 'image/png',
+      size_bytes: PNG.length,
+      created_at: CREATED_AT,
+    })
+    row.page_count = row.pages.length
+    await json(route, row, 201)
+    return
+  }
+
+  const pageMatch = path.match(/^\/api\/forms\/([^/]+)\/pages\/(\d+)\/file$/)
+  if (pageMatch && method === 'GET') {
+    const formId = decodeURIComponent(pageMatch[1] ?? '')
+    const index = Number(pageMatch[2])
+    const row = state.forms.find((item) => item.form_id === formId)
+    if (!row || !row.pages.some((page) => page.index === index)) {
+      await json(route, { detail: 'Form page not found' }, 404)
+      return
+    }
+    state.pageRequests.push(path)
+    await route.fulfill({ status: 200, contentType: 'image/png', body: PNG })
+    return
+  }
+
   const formMatch = path.match(/^\/api\/forms\/([^/]+)\/(file|extract|extraction|verification)$/)
   if (formMatch) {
     const formId = decodeURIComponent(formMatch[1] ?? '')
@@ -590,6 +645,7 @@ export async function installMockApi(
   const state: MockState = {
     user: options.user ?? CLERK,
     forms: [...(options.forms ?? [])],
+    pageRequests: [],
     customers: [...(options.customers ?? [])],
     extractions: new Map(),
     loginAttempts: 0,

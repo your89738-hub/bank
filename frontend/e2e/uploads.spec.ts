@@ -16,7 +16,7 @@ test('uploads a scan, extracts a draft, and approves it into a customer', async 
 
   await page.locator('input[type="file"]').setInputFiles(SCAN)
 
-  await expect(page.getByText(`uploaded and extracted (attempt 1)`)).toBeVisible()
+  await expect(page.getByText(`uploaded with 1 page(s) and extracted (attempt 1)`)).toBeVisible()
   const preview = page.getByRole('button', { name: `Preview ${FORM_ID}` })
   await expect(preview).toBeVisible()
 
@@ -93,12 +93,64 @@ test('opts an upload into the local training pool only when the checkbox is chec
   await expect(consent).not.toBeChecked()
   await consent.check()
   await page.locator('input[type="file"]').setInputFiles(SCAN)
-  await expect(page.getByText('uploaded and extracted (attempt 1)')).toBeVisible()
+  await expect(page.getByText('uploaded with 1 page(s) and extracted (attempt 1)')).toBeVisible()
 
   expect(api.forms[0]?.training_consent).toBe(true)
   await expect(consent).not.toBeChecked()
   await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
   await expect(page.getByRole('dialog')).toContainText('Consent given')
+})
+
+test('uploads two scans as one form with two pages', async ({ page }) => {
+  const api = await installMockApi(page, { user: CLERK })
+  await seedSession(page)
+  await page.goto('/#/forms')
+  const firstPage = { name: 'scan.png', mimeType: 'image/png', buffer: Buffer.from('page-01') }
+  const secondPage = {
+    name: 'page-04.png',
+    mimeType: 'image/png',
+    buffer: Buffer.concat([Buffer.from('page-04'), Buffer.from([0, 1, 2])]),
+  }
+
+  await page.locator('input[type="file"]').setInputFiles([firstPage, secondPage])
+
+  await expect(page.getByText('uploaded with 2 page(s) and extracted')).toBeVisible()
+  await expect(page.locator('tbody tr')).toHaveCount(1)
+  expect(api.forms).toHaveLength(1)
+  expect(api.forms[0]?.page_count).toBe(2)
+
+  await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('tab', { name: 'Page 1' })).toBeVisible()
+  await expect(dialog.getByRole('tab', { name: 'Page 2' })).toBeVisible()
+  await dialog.getByRole('tab', { name: 'Page 2' }).click()
+  await expect(
+    dialog.getByRole('img', { name: 'Scanned form page-04.png' }),
+  ).toBeVisible()
+  expect(api.pageRequests).toContain(`/api/forms/${FORM_ID}/pages/1/file`)
+})
+
+test('adds another page from the form preview', async ({ page }) => {
+  const api = await installMockApi(page, { user: CLERK })
+  await seedSession(page)
+  await page.goto('/#/forms')
+  await page.locator('input[type="file"]').setInputFiles(SCAN)
+  await expect(page.getByText('uploaded with 1 page(s) and extracted')).toBeVisible()
+  await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('tab', { name: 'Page 1' })).toBeVisible()
+
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'page-04.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('page-04-bytes'),
+  })
+
+  await expect(dialog.getByRole('tab', { name: 'Page 2' })).toBeVisible()
+  await expect(
+    dialog.getByRole('img', { name: 'Scanned form page-04.png' }),
+  ).toBeVisible()
+  expect(api.forms[0]?.page_count).toBe(2)
 })
 
 test('rejects an upload after confirmation and creates no customer', async ({ page }) => {
@@ -107,7 +159,7 @@ test('rejects an upload after confirmation and creates no customer', async ({ pa
   await page.goto('/#/forms')
 
   await page.locator('input[type="file"]').setInputFiles(SCAN)
-  await expect(page.getByText('uploaded and extracted (attempt 1)')).toBeVisible()
+  await expect(page.getByText('uploaded with 1 page(s) and extracted (attempt 1)')).toBeVisible()
 
   await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
   const dialog = page.getByRole('dialog')
@@ -156,7 +208,7 @@ test('highlights low-confidence reads in the verification form', async ({ page }
   await page.goto('/#/forms')
 
   await page.locator('input[type="file"]').setInputFiles(SCAN)
-  await expect(page.getByText('uploaded and extracted (attempt 1)')).toBeVisible()
+  await expect(page.getByText('uploaded with 1 page(s) and extracted (attempt 1)')).toBeVisible()
   await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
 
   const dialog = page.getByRole('dialog')
@@ -190,7 +242,7 @@ test('rejects a non-image file before calling the API', async ({ page }) => {
   })
 
   await expect(page.getByRole('alert')).toContainText(
-    'Choose a PNG, JPEG, TIFF or WebP image of a scanned form.',
+    'Choose PNG, JPEG, TIFF or WebP images of the scanned form pages.',
   )
   expect(api.forms).toEqual([])
 })

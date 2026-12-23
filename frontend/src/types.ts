@@ -102,6 +102,14 @@ export type Customer = {
   masked: boolean
 }
 
+export type FormPage = {
+  index: number
+  original_filename: string
+  content_type: string
+  size_bytes: number
+  created_at: string
+}
+
 export type FormRow = {
   id: string
   form_id: string
@@ -115,6 +123,8 @@ export type FormRow = {
   created_at: string
   duplicate: boolean
   training_consent: boolean
+  pages: FormPage[]
+  page_count: number
 }
 
 export type IssueSeverity = 'error' | 'warning'
