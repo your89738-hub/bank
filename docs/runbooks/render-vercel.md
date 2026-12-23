@@ -51,17 +51,6 @@ What changed in the code for this setup:
    - `OPENFLOW_CORS_ALLOWED_ORIGINS=https://<your-vercel-domain>` (add the Vercel URL
      after step 3; preview URLs differ per deployment and must be added explicitly)
    - `UVICORN_WORKERS=1`, `OPENFLOW_EXTRACTION_MAX_CONCURRENCY=1` on a small instance
-   - Optional Gemini vision assist (D52, only when bank-authorised):
-     `OPENFLOW_GEMINI_ENABLED=true`, `OPENFLOW_GEMINI_API_KEY=<secret>`,
-     `OPENFLOW_GEMINI_MODEL=<model>`, `OPENFLOW_GEMINI_API_BASE=https://generativelanguage.googleapis.com/v1beta`,
-     `OPENFLOW_GEMINI_FALLBACK_LOCAL=true`. The key stays in Render Environment
-     Variables, never in the repo or the Vercel bundle.
-   - Optional Roboflow-hosted EasyOCR workflow (D53, only when bank-authorised, and
-     only one assist at a time): `OPENFLOW_ROBOFLOW_ENABLED=true`,
-     `OPENFLOW_ROBOFLOW_API_KEY=<secret>`, `OPENFLOW_ROBOFLOW_WORKSPACE=aung-ko-minn`,
-     `OPENFLOW_ROBOFLOW_WORKFLOW_ID=easyocr-demo`,
-     `OPENFLOW_ROBOFLOW_API_BASE=https://serverless.roboflow.com`,
-     `OPENFLOW_ROBOFLOW_FALLBACK_LOCAL=true`.
    - `OPENFLOW_FORWARDED_ALLOW_IPS=*` for the Render testing proxy; keep the image
      default `172.28.0.0/24` for the Docker-compose/Nginx deployment.
 4. Deploy and note the service URL, for example

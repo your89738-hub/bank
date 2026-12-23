@@ -109,11 +109,7 @@ These are intentionally outside the automated gates and must not be reported as 
   (CPU-only environment): dataset preparation and metrics are unit-tested, but the
   PyTorch/ONNX training itself must be validated on Colab before any model is shipped.
 - **Model upgrades** require manual/offline registry review: `python -m pipeline.model_registry verify` checks SHA-256 integrity; `retrain_digit_model.py` / `calibrate_checkbox.py` produce candidates only and do not promote them automatically.
-- **Gemini/Roboflow vision assists (D52/D53)** are tested only with mocked clients: no API key or
-  network is used in CI, so its live accuracy on Burmese handwriting and the M CB form
-  is unmeasured. It is disabled by default; enabling it in a deployment also depends on
-  the bank's authorisation and data-processing terms. A D20-corpus comparison is
-  required before any accuracy claim. The Roboflow workflow response schema is also unverified until a live key is used on synthetic data.
+
 - **Frontend lint/accessibility/coverage**: there is no ESLint or automated
   accessibility suite configured, and no frontend coverage threshold; TypeScript
   strict checking, Vitest unit tests and mocked E2E are the current frontend gates.
