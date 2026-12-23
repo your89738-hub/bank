@@ -1578,51 +1578,6 @@ a {
 
 /* ------------------------------------------------------------------ uploads */
 
-.dropzone {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  padding: 22px 16px;
-  border: 1.5px dashed #c6d8ee;
-  border-radius: 12px;
-  background: #f8fbff;
-  color: #55698a;
-  font-size: 12.5px;
-  text-align: center;
-  cursor: pointer;
-  outline: none;
-  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-}
-
-.dropzone:hover,
-.dropzone:focus-visible,
-.dropzone.over {
-  border-color: var(--primary);
-  background: #f0f7ff;
-  box-shadow: 0 0 0 3px rgba(8, 107, 213, 0.08);
-}
-
-.dropzone.busy {
-  cursor: progress;
-  opacity: 0.75;
-}
-
-.dropzone-icon {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  margin-bottom: 4px;
-  border-radius: 50%;
-  background: #e4f0fd;
-  color: var(--primary);
-}
-
-.dropzone strong {
-  color: var(--text);
-  font-size: 14px;
-}
-
 .dropzone-branch {
   margin-top: 4px;
   color: #8fa2bb;
@@ -3914,4 +3869,34 @@ a {
 
 .add-page-btn {
   margin-left: auto;
+}
+
+.camera-panel {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.camera-stage {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #0b1220;
+}
+
+.camera-stage video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.camera-captured {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
 }

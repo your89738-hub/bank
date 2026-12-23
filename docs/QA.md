@@ -105,6 +105,8 @@ These are intentionally outside the automated gates and must not be reported as 
   portal needs credentials/infrastructure unavailable in CI (Atlas DNS, Docker daemon
   and infra `.env` were unavailable during D47 verification). Live RPA portal
   selectors, URLs and sandbox credentials are still pending (D42).
+- **Camera intake** is tested with a synthetic canvas stream in mocked E2E, not real
+  camera hardware; it also needs HTTPS and user permission in a real browser.
 - **GPU training path** (`ai-engine/training/train_ctc_recognizer.py`) is not run in CI
   (CPU-only environment): dataset preparation and metrics are unit-tested, but the
   PyTorch/ONNX training itself must be validated on Colab before any model is shipped.

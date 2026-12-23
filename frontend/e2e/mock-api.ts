@@ -680,3 +680,26 @@ export async function seedSession(page: Page): Promise<void> {
     }
   }, TOKEN)
 }
+
+
+/** Fake camera stream (a canvas) so camera capture can run in headless Chromium. */
+export async function installCameraMock(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 640
+    canvas.height = 480
+    const context = canvas.getContext('2d')
+    if (context) {
+      context.fillStyle = '#ffffff'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      context.fillStyle = '#111111'
+      context.font = '48px sans-serif'
+      context.fillText('SCAN', 40, 240)
+    }
+    const stream = canvas.captureStream(15)
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: async () => stream },
+    })
+  })
+}

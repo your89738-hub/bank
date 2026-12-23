@@ -18,3 +18,4 @@ One-page records for decisions whose rationale is longer than a table row.
 | [`D53-roboflow-easyocr.md`](D53-roboflow-easyocr.md) | Bank-authorised Roboflow EasyOCR workflow (extends D52) |
 | [`D54-rescind-cloud-assists.md`](D54-rescind-cloud-assists.md) | Cloud AI assists rescinded; local-only AI restored |
 | [`D55-multi-page-forms.md`](D55-multi-page-forms.md) | Multi-page form uploads (one record, several scans) |
+| [`D56-camera-scan-intake.md`](D56-camera-scan-intake.md) | Camera-only scan intake in the browser UI |

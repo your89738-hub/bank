@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { ApiError, api } from '../api'
+import { CameraScan } from '../components/CameraScan'
 import { ExtractionDraft } from '../components/ExtractionDraft'
 import { VerificationForm } from '../components/VerificationForm'
-import { CloudUploadIcon, EyeIcon, SearchIcon, TrashIcon } from '../components/icons'
+import { EyeIcon, SearchIcon, TrashIcon } from '../components/icons'
 import {
   EmptyState,
   LoadingRows,
@@ -28,8 +29,6 @@ import {
 const PAGE_SIZE = 10
 const MAX_FORM_PAGES = 4
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
-const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/tiff', 'image/webp']
-const ACCEPTED_PATTERN = /\.(png|jpe?g|tiff?|webp)$/i
 
 type UploadsPageProps = {
   user: User
@@ -51,7 +50,7 @@ type FormPreviewProps = {
   onClose: () => void
   onDeleted: () => void
   onVerified: (result: VerificationResult) => void
-  onPagesChanged: (row: FormRow) => void
+  onAddPage: (row: FormRow) => void
 }
 
 function FormPreview({
@@ -61,7 +60,7 @@ function FormPreview({
   onClose,
   onDeleted,
   onVerified,
-  onPagesChanged,
+  onAddPage,
 }: FormPreviewProps) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -73,8 +72,6 @@ function FormPreview({
   const [extractionError, setExtractionError] = useState<string | null>(null)
   const [pages, setPages] = useState<FormPage[]>(row.pages ?? [])
   const [pageIndex, setPageIndex] = useState(0)
-  const [addingPage, setAddingPage] = useState(false)
-  const pageInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     setPages(row.pages ?? [])
@@ -148,29 +145,6 @@ function FormPreview({
       )
     } finally {
       setExtracting(false)
-    }
-  }
-
-  const addPage = async (file: File) => {
-    if (!ACCEPTED_TYPES.includes(file.type) && !ACCEPTED_PATTERN.test(file.name)) {
-      setError('Choose a PNG, JPEG, TIFF or WebP image of the next page.')
-      return
-    }
-    if (file.size === 0 || file.size > MAX_UPLOAD_BYTES) {
-      setError('The page must be a non-empty image of 25 MB or smaller.')
-      return
-    }
-    setAddingPage(true)
-    setError(null)
-    try {
-      const updated = await api.appendFormPage(row.form_id, file)
-      setPages(updated.pages)
-      setPageIndex(updated.page_count - 1)
-      onPagesChanged(updated)
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Could not add the page.')
-    } finally {
-      setAddingPage(false)
     }
   }
 
@@ -261,29 +235,14 @@ function FormPreview({
           </button>
         ))}
         {canVerify && (
-          <>
-            <input
-              ref={pageInputRef}
-              type="file"
-              accept={ACCEPTED_TYPES.join(',')}
-              hidden
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file) {
-                  void addPage(file)
-                }
-                event.target.value = ''
-              }}
-            />
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm add-page-btn"
-              onClick={() => pageInputRef.current?.click()}
-              disabled={addingPage || pages.length >= MAX_FORM_PAGES}
-            >
-              {addingPage ? 'Adding page...' : 'Add page'}
-            </button>
-          </>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm add-page-btn"
+            onClick={() => onAddPage(row)}
+            disabled={pages.length >= MAX_FORM_PAGES}
+          >
+            Add page
+          </button>
         )}
       </div>
 
@@ -403,9 +362,9 @@ export function UploadsPage({ user }: UploadsPageProps) {
   const [notice, setNotice] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [trainingConsent, setTrainingConsent] = useState(false)
-  const [dragOver, setDragOver] = useState(false)
   const [selected, setSelected] = useState<FormRow | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [pendingForm, setPendingForm] = useState<FormRow | null>(null)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
@@ -447,12 +406,8 @@ export function UploadsPage({ user }: UploadsPageProps) {
       return
     }
     for (const file of files) {
-      if (!ACCEPTED_TYPES.includes(file.type) && !ACCEPTED_PATTERN.test(file.name)) {
-        setError('Choose PNG, JPEG, TIFF or WebP images of the scanned form pages.')
-        return
-      }
       if (file.size === 0) {
-        setError('One of the files is empty.')
+        setError('One of the captured pages is empty.')
         return
       }
       if (file.size > MAX_UPLOAD_BYTES) {
@@ -506,12 +461,24 @@ export function UploadsPage({ user }: UploadsPageProps) {
     }
   }
 
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    setDragOver(false)
-    const files = Array.from(event.dataTransfer.files ?? [])
-    if (files.length > 0) {
-      void upload(files)
+  const handleCameraCapture = async (files: File[]) => {
+    setCameraOpen(false)
+    if (pendingForm === null) {
+      await upload(files)
+      return
+    }
+    const target = pendingForm
+    setPendingForm(null)
+    setError(null)
+    try {
+      let updated = target
+      for (const file of files) {
+        updated = await api.appendFormPage(updated.form_id, file)
+      }
+      setSelected(updated)
+      await load()
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not add the page.')
     }
   }
 
@@ -551,8 +518,8 @@ export function UploadsPage({ user }: UploadsPageProps) {
 
       <section className="panel">
         <div className="panel-heading">
-          <h2>Add a scanned form</h2>
-          <span className="panel-note">One page per upload · extracted automatically</span>
+          <h2>Scan a form</h2>
+          <span className="panel-note">Camera capture - extracted automatically</span>
         </div>
 
         <label className="checkbox-field consent-field">
@@ -571,40 +538,20 @@ export function UploadsPage({ user }: UploadsPageProps) {
           your mind.
         </p>
 
-        <div
-          className={`dropzone${dragOver ? ' over' : ''}${uploading ? ' busy' : ''}`}
-          role="button"
-          tabIndex={0}
-          aria-label="Upload a scanned form"
-          aria-disabled={uploading}
-          onClick={() => {
-            if (!uploading) {
-              inputRef.current?.click()
-            }
-          }}
-          onKeyDown={(event) => {
-            if (uploading) {
-              return
-            }
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault()
-              inputRef.current?.click()
-            }
-          }}
-          onDragOver={(event) => {
-            event.preventDefault()
-            setDragOver(true)
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={onDrop}
-        >
-          <span className="dropzone-icon">
-            <CloudUploadIcon size={26} />
-          </span>
-          <strong>{uploading ? 'Uploading and extracting the scan...' : 'Drop scanned form pages here'}</strong>
-          <span>
-            or click to choose PNG, JPEG, TIFF or WebP images (page 01 first, up to{' '}
-            {MAX_FORM_PAGES} pages) - 25 MB each
+        <div className="camera-panel">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setPendingForm(null)
+              setCameraOpen(true)
+            }}
+            disabled={uploading}
+          >
+            Scan with camera
+          </button>
+          <span className="panel-note">
+            Page 01 first, then page 04 if needed - up to {MAX_FORM_PAGES} pages per form.
           </span>
           <span className="dropzone-branch">
             {user.branch ? (
@@ -612,23 +559,9 @@ export function UploadsPage({ user }: UploadsPageProps) {
                 Branch is taken from your profile: <strong>{user.branch}</strong>
               </>
             ) : (
-              'No branch is assigned to your account — an administrator must set one first.'
+              'No branch is assigned to your account - an administrator must set one first.'
             )}
           </span>
-          <input
-            ref={inputRef}
-            type="file"
-            accept={ACCEPTED_TYPES.join(',')}
-            multiple
-            hidden
-            onChange={(event) => {
-              const files = Array.from(event.target.files ?? [])
-              if (files.length > 0) {
-                void upload(files)
-              }
-              event.target.value = ''
-            }}
-          />
         </div>
       </section>
 
@@ -754,6 +687,23 @@ export function UploadsPage({ user }: UploadsPageProps) {
         )}
       </section>
 
+      {cameraOpen && (
+        <CameraScan
+          maxPages={
+            pendingForm === null
+              ? MAX_FORM_PAGES
+              : Math.max(1, MAX_FORM_PAGES - pendingForm.page_count)
+          }
+          onCapture={(files) => {
+            void handleCameraCapture(files)
+          }}
+          onClose={() => {
+            setCameraOpen(false)
+            setPendingForm(null)
+          }}
+        />
+      )}
+
       {selected && (
         <FormPreview
           row={selected}
@@ -764,9 +714,10 @@ export function UploadsPage({ user }: UploadsPageProps) {
             setSelected(null)
             void load()
           }}
-          onPagesChanged={(updated) => {
-            setSelected(updated)
-            void load()
+          onAddPage={(target) => {
+            setPendingForm(target)
+            setSelected(null)
+            setCameraOpen(true)
           }}
           onVerified={(result) => {
             setSelected(null)

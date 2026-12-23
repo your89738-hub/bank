@@ -1,10 +1,34 @@
-import { Buffer } from 'node:buffer'
+import { expect, test, type Page } from '@playwright/test'
 
-import { expect, test } from '@playwright/test'
+import {
+  CLERK,
+  CUSTOMER_ID,
+  FORM_ID,
+  installCameraMock,
+  installMockApi,
+  seedSession,
+} from './mock-api'
 
-import { CLERK, CUSTOMER_ID, FORM_ID, installMockApi, seedSession } from './mock-api'
+test.beforeEach(async ({ page }) => {
+  await installCameraMock(page)
+})
 
-const SCAN = 'e2e/fixtures/scan.png'
+async function capturePages(page: Page, pages = 1) {
+  const dialog = page.getByRole('dialog')
+  for (let index = 0; index < pages; index += 1) {
+    const capture = dialog.getByRole('button', { name: 'Capture page' })
+    await expect(capture).toBeEnabled()
+    await capture.click()
+  }
+  await dialog
+    .getByRole('button', { name: pages === 1 ? 'Upload page' : `Upload ${pages} pages` })
+    .click()
+}
+
+async function captureScan(page: Page, pages = 1) {
+  await page.getByRole('button', { name: 'Scan with camera' }).click()
+  await capturePages(page, pages)
+}
 
 test('uploads a scan, extracts a draft, and approves it into a customer', async ({ page }) => {
   const api = await installMockApi(page, { user: CLERK })
@@ -14,7 +38,7 @@ test('uploads a scan, extracts a draft, and approves it into a customer', async 
   await expect(page.getByRole('heading', { name: 'Uploads', exact: true })).toBeVisible()
   await expect(page.getByText('No forms uploaded yet')).toBeVisible()
 
-  await page.locator('input[type="file"]').setInputFiles(SCAN)
+  await captureScan(page)
 
   await expect(page.getByText(`uploaded with 1 page(s) and extracted (attempt 1)`)).toBeVisible()
   const preview = page.getByRole('button', { name: `Preview ${FORM_ID}` })
@@ -23,8 +47,7 @@ test('uploads a scan, extracts a draft, and approves it into a customer', async 
   await preview.click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
-  await expect(dialog).toContainText('scan.png')
-  await expect(dialog.getByRole('img', { name: 'Scanned form scan.png' })).toBeVisible()
+  await expect(dialog.getByRole('img', { name: /Scanned form scan-/ })).toBeVisible()
   await expect(dialog.getByText('Verify the 45 fields')).toBeVisible()
 
   await expect(dialog.getByLabel('Full name', { exact: true })).toHaveValue('Aung Aung')
@@ -92,7 +115,7 @@ test('opts an upload into the local training pool only when the checkbox is chec
   const consent = page.getByLabel('Allow this scan in the local training pool (optional)')
   await expect(consent).not.toBeChecked()
   await consent.check()
-  await page.locator('input[type="file"]').setInputFiles(SCAN)
+  await captureScan(page)
   await expect(page.getByText('uploaded with 1 page(s) and extracted (attempt 1)')).toBeVisible()
 
   expect(api.forms[0]?.training_consent).toBe(true)
@@ -105,14 +128,7 @@ test('uploads two scans as one form with two pages', async ({ page }) => {
   const api = await installMockApi(page, { user: CLERK })
   await seedSession(page)
   await page.goto('/#/forms')
-  const firstPage = { name: 'scan.png', mimeType: 'image/png', buffer: Buffer.from('page-01') }
-  const secondPage = {
-    name: 'page-04.png',
-    mimeType: 'image/png',
-    buffer: Buffer.concat([Buffer.from('page-04'), Buffer.from([0, 1, 2])]),
-  }
-
-  await page.locator('input[type="file"]').setInputFiles([firstPage, secondPage])
+  await captureScan(page, 2)
 
   await expect(page.getByText('uploaded with 2 page(s) and extracted')).toBeVisible()
   await expect(page.locator('tbody tr')).toHaveCount(1)
@@ -124,9 +140,7 @@ test('uploads two scans as one form with two pages', async ({ page }) => {
   await expect(dialog.getByRole('tab', { name: 'Page 1' })).toBeVisible()
   await expect(dialog.getByRole('tab', { name: 'Page 2' })).toBeVisible()
   await dialog.getByRole('tab', { name: 'Page 2' }).click()
-  await expect(
-    dialog.getByRole('img', { name: 'Scanned form page-04.png' }),
-  ).toBeVisible()
+  await expect(dialog.getByRole('img', { name: /Scanned form scan-/ })).toBeVisible()
   expect(api.pageRequests).toContain(`/api/forms/${FORM_ID}/pages/1/file`)
 })
 
@@ -134,22 +148,17 @@ test('adds another page from the form preview', async ({ page }) => {
   const api = await installMockApi(page, { user: CLERK })
   await seedSession(page)
   await page.goto('/#/forms')
-  await page.locator('input[type="file"]').setInputFiles(SCAN)
+  await captureScan(page)
   await expect(page.getByText('uploaded with 1 page(s) and extracted')).toBeVisible()
   await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('tab', { name: 'Page 1' })).toBeVisible()
 
-  await dialog.locator('input[type="file"]').setInputFiles({
-    name: 'page-04.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from('page-04-bytes'),
-  })
+  await dialog.getByRole('button', { name: 'Add page' }).click()
+  await capturePages(page, 1)
 
   await expect(dialog.getByRole('tab', { name: 'Page 2' })).toBeVisible()
-  await expect(
-    dialog.getByRole('img', { name: 'Scanned form page-04.png' }),
-  ).toBeVisible()
+  await expect(dialog.getByRole('img', { name: /Scanned form scan-/ })).toBeVisible()
   expect(api.forms[0]?.page_count).toBe(2)
 })
 
@@ -158,7 +167,7 @@ test('rejects an upload after confirmation and creates no customer', async ({ pa
   await seedSession(page)
   await page.goto('/#/forms')
 
-  await page.locator('input[type="file"]').setInputFiles(SCAN)
+  await captureScan(page)
   await expect(page.getByText('uploaded with 1 page(s) and extracted (attempt 1)')).toBeVisible()
 
   await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
@@ -207,7 +216,7 @@ test('highlights low-confidence reads in the verification form', async ({ page }
   await seedSession(page)
   await page.goto('/#/forms')
 
-  await page.locator('input[type="file"]').setInputFiles(SCAN)
+  await captureScan(page)
   await expect(page.getByText('uploaded with 1 page(s) and extracted (attempt 1)')).toBeVisible()
   await page.getByRole('button', { name: `Preview ${FORM_ID}` }).click()
 
@@ -229,20 +238,24 @@ test('highlights low-confidence reads in the verification form', async ({ page }
   await expect(dialog.locator('.extraction-issues')).toContainText('low confidence')
 })
 
-test('rejects a non-image file before calling the API', async ({ page }) => {
+test('shows an error when the camera is not available', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          throw new DOMException('denied', 'NotAllowedError')
+        },
+      },
+    })
+  })
   const api = await installMockApi(page, { user: CLERK })
   await seedSession(page)
   await page.goto('/#/forms')
   await expect(page.getByText('No forms uploaded yet')).toBeVisible()
 
-  await page.locator('input[type="file"]').setInputFiles({
-    name: 'notes.txt',
-    mimeType: 'text/plain',
-    buffer: Buffer.from('not an image'),
-  })
+  await page.getByRole('button', { name: 'Scan with camera' }).click()
 
-  await expect(page.getByRole('alert')).toContainText(
-    'Choose PNG, JPEG, TIFF or WebP images of the scanned form pages.',
-  )
+  await expect(page.getByRole('alert')).toContainText('Camera permission was denied')
   expect(api.forms).toEqual([])
 })
