@@ -107,6 +107,25 @@ Do not mix scripts in one model unless the dictionary covers both, and evaluate 
 script separately. Start with ~1,000 transcribed lines, preferably 5,000+, with a
 form-grouped holdout.
 
+### Publishing an ONNX model to the runtime
+
+`train_ctc_recognizer.py --export-onnx model.onnx` also writes
+`model.onnx.vocab.json` (vocabulary, height, max width). The runtime selects the ONNX
+CTC recognizer when the active handwriting registry entry points at an `.onnx` file
+with that `vocabulary_file`:
+
+```bash
+python -m pipeline.model_registry register --kind handwriting \
+  --file model.onnx --name english_handwriting_line_v1 --version english-line-v1 \
+  --vocabulary model.onnx.vocab.json
+python -m pipeline.model_registry approve english_handwriting_line_v1
+python -m pipeline.model_registry verify
+```
+
+Install `requirements-onnx.txt` (`onnxruntime`) in the deployment that activates an
+ONNX model. The previous model stays registered as `archived` and can be restored with
+`rollback --kind handwriting`.
+
 ## Data formats
 
 **Path A - administrator-approved D50 export (recommended).** The ZIP from

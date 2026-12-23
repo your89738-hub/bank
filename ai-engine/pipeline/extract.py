@@ -21,7 +21,7 @@ from pipeline.digits import (
 from pipeline.handwriting import (
     HANDWRITING_FIELDS,
     MIN_SUGGESTION_CONFIDENCE,
-    HandwritingRecognizer,
+    LineRecognizer,
     active_recognizer,
     read_handwriting_field,
 )
@@ -137,7 +137,7 @@ def _default_classifier() -> DigitClassifier:
 
 
 @lru_cache(maxsize=1)
-def _default_handwriting() -> HandwritingRecognizer:
+def _default_handwriting() -> LineRecognizer:
     return active_recognizer()
 
 
@@ -316,7 +316,7 @@ def _extract_template_fields(
     alignment: float,
     warnings: list[str],
     evidence: dict[str, Any],
-    handwriting: HandwritingRecognizer | None,
+    handwriting: LineRecognizer | None,
     reference: np.ndarray | None,
 ) -> tuple[dict[str, Any], dict[str, float | None], dict[str, str | None]]:
     fields: dict[str, Any] = {name: None for name in FIELD_ORDER}
@@ -419,7 +419,7 @@ def extract_form(
     *,
     template: FormTemplate | str | Path | None = None,
     classifier: DigitClassifier | None = None,
-    handwriting: HandwritingRecognizer | None = None,
+    handwriting: LineRecognizer | None = None,
 ) -> ExtractionResult:
     """Run the local extraction pipeline on one form image.
 

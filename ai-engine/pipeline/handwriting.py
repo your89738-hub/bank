@@ -13,11 +13,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Protocol
 
 import cv2
 import numpy as np
 
-from pipeline.model_registry import RegistryError, resolve_active_path
+from pipeline.model_registry import RegistryError, resolve_active_model, resolve_active_path
 from pipeline.segmentation import extract_ink_mask
 from pipeline.template import Box, FieldDef
 
@@ -54,6 +55,17 @@ HANDWRITING_FIELDS = (
 
 class HandwritingError(ValueError):
     """The handwriting model artifact is missing or malformed."""
+
+
+class LineRecognizer(Protocol):
+    """Minimal recognizer surface shared by the MLP and ONNX implementations."""
+
+    version: str
+
+    @property
+    def vocabulary(self) -> list[str]: ...
+
+    def recognize_line(self, gray: np.ndarray) -> HandwritingReading: ...
 
 
 @dataclass(frozen=True)
@@ -197,11 +209,27 @@ def _default_recognizer(path_str: str) -> HandwritingRecognizer:
     return HandwritingRecognizer(path_str)
 
 
-def active_recognizer() -> HandwritingRecognizer:
+@lru_cache(maxsize=2)
+def _default_onnx_recognizer(
+    path_str: str, vocabulary_str: str
+) -> LineRecognizer:
+    from pipeline.handwriting_onnx import OnnxHandwritingRecognizer
+
+    return OnnxHandwritingRecognizer(path_str, vocabulary_str)
+
+
+def active_recognizer() -> LineRecognizer:
     try:
-        path = resolve_active_path("handwriting")
+        path, entry = resolve_active_model("handwriting")
     except RegistryError as exc:
         raise HandwritingError(str(exc)) from exc
+    if path.suffix.lower() == ".onnx":
+        vocabulary_path = entry.get("vocabulary_path")
+        if not vocabulary_path:
+            raise HandwritingError(
+                "active ONNX handwriting model has no vocabulary_file in the registry"
+            )
+        return _default_onnx_recognizer(str(path), str(vocabulary_path))
     return _default_recognizer(str(path))
 
 
@@ -275,7 +303,7 @@ def prepare_line_image(
 def read_handwriting_field(
     canonical: np.ndarray,
     field: FieldDef,
-    recognizer: HandwritingRecognizer,
+    recognizer: LineRecognizer,
     *,
     reference: np.ndarray | None = None,
 ) -> HandwritingReading | None:
@@ -329,6 +357,7 @@ __all__ = [
     "HandwritingError",
     "HandwritingReading",
     "HandwritingRecognizer",
+    "LineRecognizer",
     "active_recognizer",
     "added_ink_mask",
     "crop_box",

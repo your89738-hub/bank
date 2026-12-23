@@ -425,7 +425,25 @@ def main(argv: list[str] | None = None) -> int:
         checkpoint = torch.load(args.output, map_location="cpu", weights_only=False)
         model.load_state_dict(checkpoint["state_dict"])
         export_onnx(model, args.export_onnx, args.max_width)
+        vocabulary_path = args.export_onnx.with_name(
+            args.export_onnx.name + ".vocab.json"
+        )
+        vocabulary_path.write_text(
+            json.dumps(
+                {
+                    "version": VERSION,
+                    "vocabulary": vocabulary,
+                    "height": IMAGE_HEIGHT,
+                    "max_width": args.max_width,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
         print(f"exported ONNX to {args.export_onnx}")
+        print(f"exported vocabulary to {vocabulary_path}")
     return 0
 
 

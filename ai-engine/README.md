@@ -189,7 +189,9 @@ artifact. Offline CLI:
 ```
 
 `tools/train_handwriting_model.py` trains the synthetic-font bootstrap and optionally
-fine-tunes from an approved D50 export (`--pool approved.zip`). It never runs at runtime
+fine-tunes from an approved D50 export (`--pool approved.zip`). A real CTC model exported to ONNX can be activated through the registry with its
+vocabulary sidecar; the optional `requirements-onnx.txt` provides `onnxruntime` for
+that path (the default NumPy MLP needs nothing extra). It never runs at runtime
 and never reads the D20 corpus. `tools/retrain_digit_model.py --export approved.zip`
 writes a candidate digit `.npz` with a frozen form-grouped holdout;
 `tools/calibrate_checkbox.py` writes a calibration candidate JSON. None promotes a model

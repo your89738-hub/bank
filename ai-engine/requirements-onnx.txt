@@ -1,0 +1,5 @@
+# Optional runtime dependency for ONNX handwriting models (D51).
+# Needed only when models/registry.json activates an .onnx handwriting artifact;
+# the default NumPy MLP model needs nothing extra.
+#   pip install -r requirements-onnx.txt
+onnxruntime>=1.19

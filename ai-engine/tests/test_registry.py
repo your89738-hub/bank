@@ -19,6 +19,7 @@ from pipeline.model_registry import (
     load_registry,
     main,
     register_model,
+    resolve_active_model,
     resolve_active_path,
     rollback_model,
     sha256_file,
@@ -149,3 +150,69 @@ def test_active_model_env_override(tmp_path: Path, monkeypatch) -> None:
     assert model_registry.registry_path() == registry_path
     assert resolve_active_path("digit").name == "digit_mlp_v1.npz"
     assert DEFAULT_REGISTRY_PATH.is_file()
+
+
+def test_onnx_model_with_vocabulary_sidecar_is_verified_and_resolved(tmp_path: Path) -> None:
+    models = tmp_path / "models"
+    models.mkdir()
+    onnx = models / "line.onnx"
+    onnx.write_bytes(b"onnx-model-bytes")
+    vocabulary = models / "line.vocab.json"
+    vocabulary.write_text('{"vocabulary": ["", "A"]}\n', encoding="utf-8")
+    registry = {
+        "schema_version": 1,
+        "models": {
+            "english_line": {
+                "kind": "handwriting",
+                "file": "line.onnx",
+                "version": "english-line-v1",
+                "sha256": sha256_file(onnx),
+                "vocabulary_file": "line.vocab.json",
+                "vocabulary_sha256": sha256_file(vocabulary),
+                "status": "active",
+            }
+        },
+        "active": {"handwriting": "english_line"},
+        "history": [],
+    }
+    path = models / "registry.json"
+    path.write_text(json.dumps(registry), encoding="utf-8")
+
+    errors = verify_registry(path)
+    assert not any("english_line" in error for error in errors)
+    artifact, entry = resolve_active_model("handwriting", path)
+    assert artifact == onnx
+    assert entry["vocabulary_path"] == str(vocabulary)
+
+    vocabulary.write_text("tampered", encoding="utf-8")
+    assert any("vocabulary sha256 mismatch" in error for error in verify_registry(path))
+    with pytest.raises(RegistryError):
+        resolve_active_model("handwriting", path)
+
+
+def test_register_model_copies_a_vocabulary_sidecar(tmp_path: Path) -> None:
+    registry_path = _temp_registry(tmp_path)
+    artifact = tmp_path / "line.onnx"
+    artifact.write_bytes(b"onnx-model-bytes")
+    vocabulary = tmp_path / "line.vocab.json"
+    vocabulary.write_text('{"vocabulary": ["", "A"]}\n', encoding="utf-8")
+
+    name = register_model(
+        "handwriting",
+        artifact,
+        name="english_line",
+        vocabulary=vocabulary,
+        path=registry_path,
+    )
+
+    entry = load_registry(registry_path)["models"][name]
+    assert entry["vocabulary_file"] == "line.vocab.json"
+    assert entry["vocabulary_sha256"] == sha256_file(vocabulary)
+    with pytest.raises(RegistryError):
+        register_model(
+            "handwriting",
+            artifact,
+            name="other_line",
+            vocabulary=tmp_path / "missing.json",
+            path=registry_path,
+        )

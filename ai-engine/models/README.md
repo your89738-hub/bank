@@ -9,6 +9,11 @@ Each entry records file, version, status (`active`/`candidate`/`shadow`/`archive
 SHA-256 and metadata; approval/rollback history is appended by the offline CLI in
 `pipeline/model_registry.py`.
 
+An ONNX handwriting entry also carries `vocabulary_file` (and `vocabulary_sha256`).
+`active_recognizer()` selects the ONNX CTC recognizer automatically when the active
+handwriting file ends in `.onnx`; install the optional `requirements-onnx.txt`
+(`onnxruntime`) only for that case. The default shipped model is the NumPy MLP.
+
 | File | Contents |
 |------|----------|
 | `template_v1.json` | Single form template `v1-provisional` (legacy/test fixture): canonical 1000x1414 page, printed page frame, required `reference_image` (`template_v1_preview.png`), field/cell boxes for the provisional layout. |

@@ -85,6 +85,16 @@ def _validate_registry(data: Any) -> dict[str, Any]:
             raise RegistryError(f"model '{name}' has no file")
         if not isinstance(entry.get("sha256"), str) or len(entry["sha256"]) != 64:
             raise RegistryError(f"model '{name}' has invalid sha256")
+        if "vocabulary_file" in entry:
+            if not isinstance(entry["vocabulary_file"], str) or not entry[
+                "vocabulary_file"
+            ].strip():
+                raise RegistryError(f"model '{name}' has invalid vocabulary_file")
+            if "vocabulary_sha256" in entry and (
+                not isinstance(entry["vocabulary_sha256"], str)
+                or len(entry["vocabulary_sha256"]) != 64
+            ):
+                raise RegistryError(f"model '{name}' has invalid vocabulary_sha256")
     for kind, name in active.items():
         if kind not in MODEL_KINDS:
             raise RegistryError(f"active map has invalid kind '{kind}'")
@@ -118,11 +128,16 @@ def save_registry(data: dict[str, Any], path: str | Path | None = None) -> None:
     target.write_bytes(text.encode("utf-8"))
 
 
-def _artifact_path(registry: dict[str, Any], entry: dict[str, Any], base: Path) -> Path:
-    relative = Path(entry["file"])
+def _relative_path(value: str, base: Path, what: str) -> Path:
+    relative = Path(value)
     if relative.is_absolute() or ".." in relative.parts:
-        raise RegistryError("model file must stay inside the model directory")
+        raise RegistryError(f"{what} must stay inside the model directory")
     return (base / relative).resolve()
+
+
+def _artifact_path(registry: dict[str, Any], entry: dict[str, Any], base: Path) -> Path:
+    del registry
+    return _relative_path(entry["file"], base, "model file")
 
 
 def verify_registry(path: str | Path | None = None) -> list[str]:
@@ -149,6 +164,20 @@ def verify_registry(path: str | Path | None = None) -> list[str]:
         digest = sha256_file(artifact)
         if digest != entry["sha256"]:
             errors.append(f"{name}: sha256 mismatch")
+        if entry.get("vocabulary_file"):
+            try:
+                vocabulary = _relative_path(
+                    entry["vocabulary_file"], base, "vocabulary file"
+                )
+            except RegistryError as exc:
+                errors.append(f"{name}: {exc}")
+                continue
+            if not vocabulary.is_file():
+                errors.append(f"{name}: missing vocabulary file {entry['vocabulary_file']}")
+            elif entry.get("vocabulary_sha256") and (
+                sha256_file(vocabulary) != entry["vocabulary_sha256"]
+            ):
+                errors.append(f"{name}: vocabulary sha256 mismatch")
     return errors
 
 
@@ -169,8 +198,10 @@ def active_model_name(kind: str, path: str | Path | None = None) -> str:
     return str(name)
 
 
-def resolve_active_path(kind: str, path: str | Path | None = None) -> Path:
-    """Resolve and integrity-check the active artifact for `kind`."""
+def resolve_active_model(
+    kind: str, path: str | Path | None = None
+) -> tuple[Path, dict[str, Any]]:
+    """Resolve and integrity-check the active artifact (and optional vocabulary)."""
     if kind not in MODEL_KINDS:
         raise RegistryError(f"unknown model kind '{kind}'")
     source = registry_path(path)
@@ -178,13 +209,29 @@ def resolve_active_path(kind: str, path: str | Path | None = None) -> Path:
     name = registry["active"].get(kind)
     if not name:
         raise RegistryError(f"no active model for kind '{kind}'")
-    entry = registry["models"][name]
+    entry = dict(registry["models"][name])
     artifact = _artifact_path(registry, entry, source.parent)
     if not artifact.is_file():
         raise RegistryError(f"active model file not found: {artifact}")
     if sha256_file(artifact) != entry["sha256"]:
         raise RegistryError(f"active model '{name}' failed sha256 verification")
-    return artifact
+    if entry.get("vocabulary_file"):
+        vocabulary = _relative_path(
+            entry["vocabulary_file"], source.parent, "vocabulary file"
+        )
+        if not vocabulary.is_file():
+            raise RegistryError(f"active model vocabulary not found: {vocabulary}")
+        if entry.get("vocabulary_sha256") and (
+            sha256_file(vocabulary) != entry["vocabulary_sha256"]
+        ):
+            raise RegistryError(f"active model '{name}' failed vocabulary verification")
+        entry["vocabulary_path"] = str(vocabulary)
+    return artifact, entry
+
+
+def resolve_active_path(kind: str, path: str | Path | None = None) -> Path:
+    """Resolve and integrity-check the active artifact for `kind`."""
+    return resolve_active_model(kind, path)[0]
 
 
 def register_model(
@@ -197,6 +244,7 @@ def register_model(
     metrics: dict[str, Any] | None = None,
     status: str = "candidate",
     path: str | Path | None = None,
+    vocabulary: str | Path | None = None,
 ) -> str:
     """Copy one artifact into the model directory and register it as a candidate."""
     if kind not in MODEL_KINDS:
@@ -226,7 +274,7 @@ def register_model(
             ) from None
         shutil.copy2(source, destination)
         relative = Path(source.name)
-    registry["models"][model_name] = {
+    entry: dict[str, Any] = {
         "kind": kind,
         "file": relative.as_posix(),
         "version": version or source.stem,
@@ -236,6 +284,24 @@ def register_model(
         "metrics": metrics or {},
         "notes": notes,
     }
+    if vocabulary is not None:
+        vocab_source = Path(vocabulary)
+        if not vocab_source.is_file():
+            raise RegistryError(f"vocabulary file not found: {vocab_source}")
+        try:
+            vocab_relative = vocab_source.resolve().relative_to(target_dir.resolve())
+            vocab_destination = vocab_source.resolve()
+        except ValueError:
+            vocab_destination = target_dir / vocab_source.name
+            if vocab_destination.exists():
+                raise RegistryError(
+                    f"cannot copy vocabulary {vocab_source.name}: destination exists"
+                ) from None
+            shutil.copy2(vocab_source, vocab_destination)
+            vocab_relative = Path(vocab_source.name)
+        entry["vocabulary_file"] = vocab_relative.as_posix()
+        entry["vocabulary_sha256"] = sha256_file(vocab_destination)
+    registry["models"][model_name] = entry
     save_registry(registry, registry_file)
     return model_name
 
@@ -251,6 +317,16 @@ def approve_model(name: str, path: str | Path | None = None) -> dict[str, Any]:
         raise RegistryError(f"model artifact not found: {artifact}")
     if sha256_file(artifact) != entry["sha256"]:
         raise RegistryError(f"model '{name}' failed sha256 verification")
+    if entry.get("vocabulary_file"):
+        vocabulary = _relative_path(
+            entry["vocabulary_file"], registry_file.parent, "vocabulary file"
+        )
+        if not vocabulary.is_file():
+            raise RegistryError(f"model '{name}' vocabulary file not found")
+        if entry.get("vocabulary_sha256") and (
+            sha256_file(vocabulary) != entry["vocabulary_sha256"]
+        ):
+            raise RegistryError(f"model '{name}' failed vocabulary verification")
     kind = entry["kind"]
     previous = registry["active"].get(kind)
     if previous == name:
@@ -293,6 +369,16 @@ def rollback_model(kind: str, path: str | Path | None = None) -> str:
     artifact = _artifact_path(registry, entry, registry_file.parent)
     if not artifact.is_file() or sha256_file(artifact) != entry["sha256"]:
         raise RegistryError(f"rollback model '{previous}' failed verification")
+    if entry.get("vocabulary_file"):
+        vocabulary = _relative_path(
+            entry["vocabulary_file"], registry_file.parent, "vocabulary file"
+        )
+        if not vocabulary.is_file():
+            raise RegistryError(f"rollback model '{previous}' vocabulary file not found")
+        if entry.get("vocabulary_sha256") and (
+            sha256_file(vocabulary) != entry["vocabulary_sha256"]
+        ):
+            raise RegistryError(f"rollback model '{previous}' failed vocabulary verification")
     if current and current in registry["models"]:
         registry["models"][current]["status"] = "archived"
     entry["status"] = "active"
@@ -333,6 +419,12 @@ def main(argv: list[str] | None = None) -> int:
     register.add_argument("--name", default=None)
     register.add_argument("--version", default=None)
     register.add_argument("--notes", default="")
+    register.add_argument(
+        "--vocabulary",
+        type=Path,
+        default=None,
+        help="vocabulary JSON sidecar (ONNX models)",
+    )
     approve = sub.add_parser("approve", help="activate a registered model")
     approve.add_argument("name")
     rollback = sub.add_parser("rollback", help="restore the previous active model")
@@ -356,6 +448,7 @@ def main(argv: list[str] | None = None) -> int:
                 version=args.version,
                 notes=args.notes,
                 path=args.registry,
+                vocabulary=args.vocabulary,
             )
             print(name)
         elif args.command == "approve":
