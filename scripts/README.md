@@ -26,6 +26,9 @@ cd backend
 ..\.venv\Scripts\python.exe ..\scripts\init-db.py
 ..\.venv\Scripts\python.exe ..\scripts\new-secret.py
 
+# approved training-pool export (admin password is asked for; keep the ZIP outside the repo)
+..\.venv\Scripts\python.exe ..\scripts\export-training-pool.py --base-url https://bank-bbzh.onrender.com --email admin@mcb.com --output D:\temp\approved.zip
+
 # accounts (password is asked for, never echoed)
 ..\.venv\Scripts\python.exe ..\scripts\create-admin.py --email admin@example.com --name "Admin" --branch Yangon
 ..\.venv\Scripts\python.exe ..\scripts\create-admin.py --email clerk@example.com --name "Clerk" --role user --branch Meiktila
