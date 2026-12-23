@@ -21,8 +21,8 @@ Usage (from `ai-engine/`):
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
-import math
 import random
 import sys
 from dataclasses import dataclass
@@ -184,14 +184,30 @@ class LineDataset(Dataset):
         }
 
 
+def _minimum_frames(target: torch.Tensor) -> int:
+    """CTC needs one frame per label plus one per repeated neighbour."""
+    values = target.tolist()
+    repeats = sum(1 for left, right in itertools.pairwise(values) if left == right)
+    return max(1, len(values) + repeats)
+
+
 def collate(batch: list[dict[str, Any]]) -> dict[str, Any]:
-    max_width = max(item["width"] for item in batch)
+    # Four stride-2 pools make the time axis floor(width / 16). Pad short crops so
+    # every sample has at least the frames its CTC target needs, and report the exact
+    # lengths (ceil() would exceed the real output length and CTC would reject it).
+    required = [_minimum_frames(item["target"]) for item in batch]
+    widths = [item["width"] for item in batch]
+    max_width = max(max(width, 16 * frames) for width, frames in zip(widths, required))
     images = torch.zeros(len(batch), 1, IMAGE_HEIGHT, max_width, dtype=torch.float32)
     for index, item in enumerate(batch):
         images[index, :, :, : item["width"]] = item["image"]
     targets = torch.cat([item["target"] for item in batch])
     input_lengths = torch.tensor(
-        [max(1, math.ceil(item["width"] / 16)) for item in batch], dtype=torch.long
+        [
+            max(1, width // 16, frames)
+            for width, frames in zip(widths, required)
+        ],
+        dtype=torch.long,
     )
     target_lengths = torch.tensor(
         [item["target"].shape[0] for item in batch], dtype=torch.long
