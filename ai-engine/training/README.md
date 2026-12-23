@@ -34,10 +34,46 @@ engine. Nothing here is imported by the deployed backend or `pipeline/`.
 | File | Purpose |
 |------|---------|
 | `prepare_recognition_dataset.py` | Build inference-consistent line crops, label files and `my_dict.txt` from an approved D50 ZIP or a form/label JSONL manifest |
+| `import_roboflow_yolo.py` | Convert a Roboflow YOLO export + text manifest into a recognition dataset (form-grouped split) |
 | `train_ctc_recognizer.py` | Train the CNN+BiLSTM+CTC model on GPU, report CER, save checkpoint / optional ONNX |
 | `metrics.py` | CER, WER and exact-match helpers |
 | `colab_handwriting_training.ipynb` | Starter Colab notebook (T4) |
 | `requirements-colab.txt` | Extra Colab packages (torch ships with Colab) |
+
+## Roboflow annotation -> Colab training
+
+Roboflow is used only as an offline annotation/dataset tool; the deployed runtime stays
+local (D54). A **YOLO export carries boxes and class IDs, not arbitrary Myanmar text**,
+so recognition needs the text from somewhere:
+
+1. In Roboflow, draw one box per handwriting field and name the class exactly as the
+   canonical field (`full_name`, `address`, `father_name`, ...).
+2. Export the version in **YOLOv8/YOLO** format (`data.yaml`, `train/images`,
+   `train/labels`, `valid/...`, `test/...`).
+3. Supply the exact text for each box as a JSONL manifest
+   (`{"image": "train/images/001.png", "labels": {"full_name": "???"}}`) - the same shape
+   as `pipeline/evaluate.py`. `--class-as-label` is only for a small fixed vocabulary
+   where the class name itself is the text.
+4. Convert it to a recognition dataset:
+
+   ```bash
+   python training/import_roboflow_yolo.py \
+       --export /content/roboflow-export \
+       --transcriptions /content/manifest.jsonl \
+       --output /content/handwriting \
+       --regroup --form-pattern "^(FORM\d+)"
+   ```
+
+   `--regroup` ignores Roboflow's random split and groups by form, so one form never
+   appears in both training and validation. Class names that are not D51 handwriting
+   fields are counted and skipped; boxes without a transcription are skipped too.
+
+5. Train with `train_ctc_recognizer.py` as below. Keep the export, manifest, crops and
+   checkpoint outside the repository; they contain customer text.
+
+**Privacy:** uploading real forms to Roboflow needs the bank's authorisation and
+data-processing terms, and the D17/D20 evaluation corpus must never be uploaded or used
+for training.
 
 ## Data formats
 
