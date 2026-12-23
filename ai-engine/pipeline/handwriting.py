@@ -249,6 +249,29 @@ def added_ink_mask(
     return _clean_added_ink(mask)
 
 
+def prepare_line_image(
+    roi: np.ndarray, reference: np.ndarray | None = None
+) -> tuple[np.ndarray | None, int]:
+    """Inference-consistent cleaned line strip and added-ink pixel count.
+
+    Shared with offline training (`training/prepare_recognition_dataset.py`) so the
+    recognizer sees the same preprocessing during training and at runtime.
+    """
+    mask = added_ink_mask(roi, reference)
+    ink_pixels = int((mask > 0).sum())
+    if ink_pixels < MIN_INK_PIXELS or ink_pixels / max(1, roi.size) < MIN_INK_RATIO:
+        return None, ink_pixels
+    columns = np.where((mask > 0).any(axis=0))[0]
+    if columns.size == 0:
+        return None, ink_pixels
+    left = int(columns.min())
+    right = int(columns.max()) + 1
+    background = int(np.percentile(roi, 90))
+    cleaned = np.full_like(roi, background)
+    cleaned[mask > 0] = roi[mask > 0]
+    return cleaned[:, left:right], ink_pixels
+
+
 def read_handwriting_field(
     canonical: np.ndarray,
     field: FieldDef,
@@ -272,19 +295,9 @@ def read_handwriting_field(
         and reference[y0:y1, x0:x1].shape == roi.shape
     ):
         reference_roi = reference[y0:y1, x0:x1]
-    mask = added_ink_mask(roi, reference_roi)
-    ink_pixels = int((mask > 0).sum())
-    if ink_pixels < MIN_INK_PIXELS or ink_pixels / roi.size < MIN_INK_RATIO:
+    strip, ink_pixels = prepare_line_image(roi, reference_roi)
+    if strip is None:
         return None
-    columns = np.where((mask > 0).any(axis=0))[0]
-    if columns.size == 0:
-        return None
-    left = int(columns.min())
-    right = int(columns.max()) + 1
-    background = int(np.percentile(roi, 90))
-    cleaned = np.full_like(roi, background)
-    cleaned[mask > 0] = roi[mask > 0]
-    strip = cleaned[:, left:right]
     reading = recognizer.recognize_line(strip)
     if not reading.text:
         return None
@@ -322,5 +335,6 @@ __all__ = [
     "decode_windows",
     "line_to_features",
     "line_windows",
+    "prepare_line_image",
     "read_handwriting_field",
 ]

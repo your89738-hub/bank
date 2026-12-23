@@ -1,0 +1,143 @@
+# Handwriting recognition training (offline, Colab T4)
+
+This folder trains a new handwriting line recognizer without changing the runtime
+engine. Nothing here is imported by the deployed backend or `pipeline/`.
+
+- **Detection**: the template already defines every field box (`models/template_mcb_v2.json`),
+  so YOLO is optional and only useful if you later annotate real photos where alignment
+  fails. It is not needed for the first training round.
+- **Recognition**: a compact CNN + BiLSTM + CTC line model (`train_ctc_recognizer.py`)
+  trained from labelled line crops. It runs on a Colab T4 in minutes per epoch and can be
+  exported to ONNX for CPU inference later.
+- **Evaluation**: CER / exact match (`metrics.py`) and the existing
+  `pipeline/evaluate.py` harness for form-level fields.
+
+## Privacy and data rules (must follow)
+
+1. **Never train on the D17/D20/D26 evaluation corpus.** It is evaluation-only.
+2. Use only (a) administrator-approved **D50 export** samples or (b) form images whose
+   customer consent/anonymisation is documented. The D50 export contains only approved,
+   non-expired samples.
+3. Colab is a third-party machine. Uploading real customer PII there needs the bank's
+   authorisation and contracts, like the D52/D53 cloud providers. If that is not in
+   place, use synthetic or anonymised data only.
+4. Dataset folders, label files, checkpoints and the character dictionary contain
+   customer text. Keep them **outside the repository**, protect them (encrypted Drive
+   folder or temporary disk) and delete them after training.
+5. `prepare_recognition_dataset.py` refuses to write inside the repository by default;
+   `--allow-inside-repo` exists only for synthetic fixtures.
+6. A trained checkpoint derived from customer data is sensitive until the D50/D51
+   registry review approves it. Do not commit it.
+
+## Files
+
+| File | Purpose |
+|------|---------|
+| `prepare_recognition_dataset.py` | Build inference-consistent line crops, label files and `my_dict.txt` from an approved D50 ZIP or a form/label JSONL manifest |
+| `train_ctc_recognizer.py` | Train the CNN+BiLSTM+CTC model on GPU, report CER, save checkpoint / optional ONNX |
+| `metrics.py` | CER, WER and exact-match helpers |
+| `colab_handwriting_training.ipynb` | Starter Colab notebook (T4) |
+| `requirements-colab.txt` | Extra Colab packages (torch ships with Colab) |
+
+## Data formats
+
+**Path A - administrator-approved D50 export (recommended).** The ZIP from
+`GET /api/training/export` with `manifest.jsonl` (`sample_id`, `form_id`, `field`,
+`kind`, `label`, `crop`) and `crops/<sample_id>.png`. Only `kind: handwriting` rows are
+used; splitting groups by `form_id`.
+
+**Path B - labelled form images.** A JSONL manifest (same shape as
+`pipeline/evaluate.py`):
+
+```json
+{"image": "forms/001.png", "labels": {"full_name": "ဦးဘ", "address": "ရန်ကုန်"}}
+```
+
+Only the 15 D51 handwriting fields are cropped; other labels are ignored. Each label
+must be the exact text a human checked against the form.
+
+## Colab T4 steps
+
+1. Open <https://colab.research.google.com>, **Runtime -> Change runtime type ->
+   T4 GPU**, then **Connect**.
+2. Get the code and data onto the machine. Either clone the repository (private repos
+   need a token from **Colab Secrets**, never hard-coded in a cell) or upload the
+   `ai-engine` folder. Put the sensitive dataset on the Colab temporary disk or an
+   encrypted Drive folder, not in the repository.
+3. Install the extra packages:
+
+   ```bash
+   %cd /content/bank/ai-engine
+   !python -m pip install -q -r training/requirements-colab.txt
+   ```
+
+4. Build the dataset from an approved export:
+
+   ```bash
+   !python training/prepare_recognition_dataset.py \
+       --pool-export /content/approved.zip \
+       --output /content/handwriting
+   ```
+
+   or from a labelled form manifest:
+
+   ```bash
+   !python training/prepare_recognition_dataset.py \
+       --manifest /content/manifest.jsonl \
+       --output /content/handwriting
+   ```
+
+   Read `dataset_stats.json` (counts only). If `lines_total` is small (under a few
+   hundred), collect more approved samples before training; Myanmar script has ~60+
+   classes and tail classes will overfit.
+
+5. Train on the T4:
+
+   ```bash
+   !python training/train_ctc_recognizer.py \
+       --train-labels /content/handwriting/rec_gt_train.txt \
+       --val-labels /content/handwriting/rec_gt_val.txt \
+       --dict /content/handwriting/my_dict.txt \
+       --output /content/handwriting/handwriting_ctc.pt \
+       --export-onnx /content/handwriting/handwriting_ctc.onnx \
+       --epochs 40 --batch-size 16 --workers 2
+   ```
+
+   The script keeps the checkpoint with the best validation CER and writes
+   `training_history.json`. Expect roughly 20-60 minutes for a few thousand lines on a
+   T4 - an estimate, not a measured claim.
+
+6. Inspect the validation CER. Only a held-out, form-grouped CER is meaningful; do not
+   report training accuracy. Compare it with the current bootstrap model using the same
+   lines before claiming an improvement.
+
+7. Copy the checkpoint to your own encrypted Drive and **delete the Colab disk data**:
+
+   ```python
+   from google.colab import drive
+   drive.mount('/content/drive')
+   !cp /content/handwriting/handwriting_ctc.pt /content/drive/MyDrive/openflow-models/
+   ```
+
+8. Integration is a separate step: convert the checkpoint into the shipped artifact,
+   register it with `pipeline.model_registry` (D50/D51), measure CPU latency, run the
+   D20 evaluation, and record a new decision. The runtime still uses the current
+   engine until then.
+
+## Model alternatives
+
+| Approach | Fit for this project |
+|----------|----------------------|
+| **CRNN + CTC (this scaffold)** | Small, fast on CPU after ONNX export, trainable on T4; best first experiment |
+| **PaddleOCR recognition fine-tune** | Mature Myanmar dictionary support; more config work; CPU-friendly mobile models |
+| **TrOCR fine-tune** | Strong handwriting architecture, but its pretrained vocabulary is Latin; Myanmar needs a new tokenizer and the transformer is slow on CPU |
+| **VLM (Qwen-VL etc.)** | Can read whole fields with context, but heavy, Burmese support unverified and CPU inference impractical |
+
+## What is verified
+
+- Dataset preparation, metrics and the privacy guard are unit-tested on synthetic
+  images.
+- The checkpoint/ONNX training path cannot be executed in this repository's CPU-only
+  environment; it is written for Colab and must be validated there.
+- **Real handwriting accuracy is not claimed.** It is measured only after training and
+  evaluation on labelled production samples and the D20 corpus (D28).

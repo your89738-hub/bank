@@ -196,6 +196,16 @@ writes a candidate digit `.npz` with a frozen form-grouped holdout;
 automatically. Real handwriting accuracy and calibration remain unmeasured until
 labelled production samples exist.
 
+## Offline handwriting training (D18/D51, not runtime)
+
+`training/` holds offline tools for a Colab T4 experiment: `prepare_recognition_dataset.py`
+builds inference-consistent line crops from an administrator-approved D50 export (or a
+labelled form manifest), `train_ctc_recognizer.py` trains a small CNN+BiLSTM+CTC
+recognizer with form-grouped validation and CER, and `metrics.py` holds the text metrics.
+Nothing in `training/` is imported by the runtime. Datasets and checkpoints contain
+customer text and must stay outside the repository; the D17/D20 corpus is never used for
+training. See `training/README.md` and `training/colab_handwriting_training.ipynb`.
+
 ## Evaluation harness (D28)
 
 `pipeline/evaluate.py` reads a JSONL manifest (`{"image": "...", "labels": {...}}`,

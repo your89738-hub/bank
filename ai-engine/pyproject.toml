@@ -34,3 +34,7 @@ exclude_lines = [
     "pragma: no cover",
     "if __name__ == .__main__.:",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# Notebook cells are documentation for Colab, not runtime code.
+"training/colab_handwriting_training.ipynb" = ["I001", "S110", "BLE001", "SIM115"]

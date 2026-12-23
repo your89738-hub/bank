@@ -105,6 +105,9 @@ These are intentionally outside the automated gates and must not be reported as 
   portal needs credentials/infrastructure unavailable in CI (Atlas DNS, Docker daemon
   and infra `.env` were unavailable during D47 verification). Live RPA portal
   selectors, URLs and sandbox credentials are still pending (D42).
+- **GPU training path** (`ai-engine/training/train_ctc_recognizer.py`) is not run in CI
+  (CPU-only environment): dataset preparation and metrics are unit-tested, but the
+  PyTorch/ONNX training itself must be validated on Colab before any model is shipped.
 - **Model upgrades** require manual/offline registry review: `python -m pipeline.model_registry verify` checks SHA-256 integrity; `retrain_digit_model.py` / `calibrate_checkbox.py` produce candidates only and do not promote them automatically.
 - **Gemini/Roboflow vision assists (D52/D53)** are tested only with mocked clients: no API key or
   network is used in CI, so its live accuracy on Burmese handwriting and the M CB form

@@ -1,0 +1,7 @@
+# Extra packages for the Colab T4 training notebooks (torch ships with Colab).
+# From ai-engine/:  pip install -r training/requirements-colab.txt
+onnx>=1.16
+onnxruntime>=1.19
+opencv-python-headless>=4.10
+numpy>=2.0
+pillow>=10.4
