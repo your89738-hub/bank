@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from training.convert_iam import convert_iam, find_lines_dir, find_lines_file, main, parse_lines
+
+
+def _image(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image = np.full((32, 96), 250, dtype=np.uint8)
+    cv2.putText(image, "A", (4, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, 20, 2)
+    assert cv2.imwrite(str(path), image)
+
+
+def _iam_tree(tmp_path: Path) -> Path:
+    root = tmp_path / "iam"
+    (root / "ascii").mkdir(parents=True)
+    _image(root / "lines" / "a01-000u-00.png")
+    _image(root / "lines" / "a01-000u-01.png")
+    (root / "ascii" / "lines.txt").write_text(
+        """# comment line
+a01-000u-00 ok 154 1 0 0 8 A MOVE to stop
+a01-000u-01 ok 154 1 0 0 3 hello , world
+a01-000u-02 ok 154 1 0 0 1 missing image
+broken metadata only
+""",
+        encoding="utf-8",
+    )
+    return root
+
+
+def test_iam_lines_are_parsed_and_converted(tmp_path: Path) -> None:
+    root = _iam_tree(tmp_path)
+    assert find_lines_file(root) == root / "ascii" / "lines.txt"
+    assert find_lines_dir(root, find_lines_file(root)) == root / "lines"
+    rows, skipped = parse_lines(root)
+    assert [row.text for row in rows] == ["A MOVE to stop", "hello , world"]
+    assert {row.writer for row in rows} == {"154"}
+    assert skipped == {"missing_image": 1, "malformed": 1}
+
+    output = tmp_path / "iam_lines.csv"
+    stats = convert_iam(root, output)
+    assert stats == {"lines": 2, "writers": 1, "missing_image": 1, "malformed": 1}
+    with output.open(encoding="utf-8", newline="") as handle:
+        converted = list(csv.DictReader(handle))
+    assert [row["text"] for row in converted] == ["A MOVE to stop", "hello , world"]
+    assert converted[0]["group"] == "154"
+    assert Path(converted[0]["image"]).is_absolute()
+
+
+def test_iam_conversion_rejects_empty_and_repo_paths(tmp_path: Path) -> None:
+    root = tmp_path / "iam"
+    (root / "ascii").mkdir(parents=True)
+    (root / "lines").mkdir()
+    (root / "ascii" / "lines.txt").write_text("# only comments\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="no IAM lines"):
+        convert_iam(root, tmp_path / "out.csv")
+    with pytest.raises(ValueError, match="inside the repository"):
+        convert_iam(root, Path(__file__).resolve().parents[2] / "iam.csv")
+    with pytest.raises(FileNotFoundError):
+        convert_iam(tmp_path / "missing", tmp_path / "out.csv")
+    assert main(["--iam-root", str(tmp_path / "missing"), "--output-csv", str(tmp_path / "o.csv")]) == 2

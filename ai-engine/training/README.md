@@ -36,6 +36,7 @@ engine. Nothing here is imported by the deployed backend or `pipeline/`.
 | `prepare_recognition_dataset.py` | Build inference-consistent line crops, label files and `my_dict.txt` from an approved D50 ZIP or a form/label JSONL manifest |
 | `import_roboflow_yolo.py` | Convert a Roboflow YOLO export + text manifest into a recognition dataset (form-grouped split) |
 | `import_lines.py` | Import a generic line dataset (CSV/JSONL `image,text,group`, e.g. IAM) with a group-safe split |
+| `convert_iam.py` | Convert IAM `lines.txt` + line images to the `image,text,group` CSV |
 | `ANNOTATION.md`, `roboflow_classes.txt`, `roboflow_classes.json` | Roboflow class list (77 classes across pages 01 and 04) and annotation rules for the M CB form |
 | `train_ctc_recognizer.py` | Train the CNN+BiLSTM+CTC model on GPU, report CER, save checkpoint / optional ONNX |
 | `bootstrap_english_model.py` | Synthetic Latin-font bootstrap for an English handwriting artifact (plumbing only) |
@@ -82,9 +83,11 @@ for training.
 
 For a line-level handwriting dataset (for example IAM English lines), convert it to a
 CSV with a header `image,text,group` - `group` must be the writer or source ID so the
-split never puts one writer on both sides - then import:
+split never puts one writer on both sides - then import. IAM's own `ascii/lines.txt`
+format is handled by the converter:
 
 ```bash
+python training/convert_iam.py --iam-root /content/iam --output-csv /content/iam_lines.csv
 python training/import_lines.py --csv /content/iam_lines.csv --output /content/handwriting
 python training/train_ctc_recognizer.py --train-labels /content/handwriting/rec_gt_train.txt \
     --val-labels /content/handwriting/rec_gt_val.txt --dict /content/handwriting/my_dict.txt \
