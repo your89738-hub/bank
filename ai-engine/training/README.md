@@ -41,6 +41,8 @@ engine. Nothing here is imported by the deployed backend or `pipeline/`.
 | `ANNOTATION.md`, `roboflow_classes.txt`, `roboflow_classes.json` | Roboflow class list (77 classes across pages 01 and 04) and annotation rules for the M CB form |
 | `train_ctc_recognizer.py` | Train the CNN+BiLSTM+CTC model on GPU (dropout, augmentation, warm-up + cosine LR, early stopping, resume, beam validation, CER, checkpoint / optional ONNX) |
 | `export_onnx.py` | Re-export an existing `.pt` checkpoint to ONNX + vocabulary without retraining |
+| `finetune_paddleocr.py` | Scaffold PaddleOCR 2.x English fine-tuning: character dict, PaddleOCR label lists, runnable train/export scripts, 48px ONNX sidecar and runtime verification |
+| `requirements-paddleocr.txt` | Extra package notes for the PaddleOCR scaffold (PaddlePaddle/PaddleOCR are installed separately in Colab) |
 | `ctc_decode.py` | Greedy and prefix beam-search CTC decoding helpers (validation-time beam) |
 | `schedule.py` | Warm-up + cosine learning-rate helper for the trainer |
 | `bootstrap_english_model.py` | Synthetic Latin-font bootstrap for an English handwriting artifact (plumbing only) |
@@ -278,12 +280,92 @@ must be the exact text a human checked against the form.
    D20 evaluation, and record a new decision. The runtime still uses the current
    engine until then.
 
+## PaddleOCR English fine-tune (pretrained, recommended next step)
+
+The from-scratch CRNN improves quickly at first (IAM word validation CER ~0.38, exact
+~34%) but then overfits training writers when resumed: training loss keeps falling while
+held-out writer CER rises. The scaffold below prepares a **PaddleOCR 2.x English
+recognition** fine-tune instead. It never imports PaddlePaddle into `pipeline/` or the
+backend; only the exported ONNX model and its vocabulary sidecar are used at runtime.
+
+1. In Colab, clone a PaddleOCR **2.x** checkout to `/content/PaddleOCR` (the generated
+   scripts call `tools/train.py`, `tools/export_model.py` and the default base config
+   `configs/rec/PP-OCRv3/en_PP-OCRv3_rec.yml`; PaddleOCR 3.x layouts may differ, edit
+   the generated scripts if needed). Install a matching PaddlePaddle GPU wheel from the
+   official install selector, the PaddleOCR checkout's `requirements.txt`, and
+   `training/requirements-paddleocr.txt` (`paddle2onnx`). Also install
+   `training/requirements-colab.txt` for `onnx`/`onnxruntime`.
+2. Obtain the official English recognition pretrained weights (for example
+   `en_PP-OCRv3_rec` from the PaddleOCR model zoo) and unpack them locally. This is a
+   public model download, not customer data. Keep datasets/crops on the Colab temporary
+   disk or an encrypted Drive folder and never use the D17/D20 corpus for training.
+3. Prepare the scaffold from the imported line dataset (`import_lines.py` output):
+
+   ```bash
+   python training/finetune_paddleocr.py prepare \
+       --paddleocr-root /content/PaddleOCR \
+       --train-labels /content/handwriting/rec_gt_train.txt \
+       --val-labels /content/handwriting/rec_gt_val.txt \
+       --output-dir /content/paddleocr \
+       --pretrained-model /content/pretrained/en_PP-OCRv3_rec/best_accuracy \
+       --epochs 20 --batch-size 16 --workers 2
+   ```
+
+   It writes into `/content/paddleocr`:
+   - `ppocr_dict.txt` - unique characters from the training labels (no space; PaddleOCR
+     adds the space token because `use_space_char=True`);
+   - `train_list.txt` / `val_list.txt` - PaddleOCR `image<TAB>label` format with absolute
+     image paths (the original relative dataset folders are not moved or copied);
+   - `finetune.sh` - runs PaddleOCR `tools/train.py` with `-o` overrides for the dict,
+     label lists, epochs, batch size and eval interval. Pass `--resume
+     /content/paddleocr/checkpoints/best_accuracy` instead of `--pretrained-model` to
+     continue a run, or `--scratch` only for debugging. `--max-text-length` defaults to
+     64 because bank addresses/names are longer than the base config's 25.
+   - `export_onnx.sh` - runs PaddleOCR `tools/export_model.py` on `best_accuracy` and
+     `paddle2onnx` with dynamic width (`{'x': [1, 3, 48, -1]}` by default);
+   - `paddleocr_en.onnx.vocab.json` - runtime sidecar with the vocabulary and the
+     `preprocess: "paddleocr"` profile (48px, 3-channel BGR normalised to `[-1, 1]`,
+     `output: "auto"` detects logits vs probabilities). `--onnx-output` and
+     `--max-width` control the target/model width cap (default 640).
+4. Train and export from the Colab cell:
+
+   ```bash
+   bash /content/paddleocr/finetune.sh
+   bash /content/paddleocr/export_onnx.sh
+   ```
+
+   Keep the best checkpoint and logs outside the repository. PaddleOCR prints its own
+   validation CER/accuracy during training; a single noisy eval is not enough to claim
+   an improvement.
+5. Verify the ONNX artifact locally with the runtime recognizer (same preprocessing as
+   production, greedy CTC decode):
+
+   ```bash
+   python training/finetune_paddleocr.py verify \
+       --onnx /content/paddleocr/paddleocr_en.onnx \
+       --vocabulary /content/paddleocr/paddleocr_en.onnx.vocab.json \
+       --val-labels /content/handwriting/rec_gt_val.txt --limit 200 \
+       --report /content/paddleocr/onnx_report.json
+   ```
+
+   Compare `cer`/`exact` with the PaddleOCR eval (same validation lines). If the ONNX
+   output is already softmax probabilities the `auto` mode keeps them; if the export
+   changes head output, pass `--output-mode logits` or `probabilities` to `prepare`.
+6. Register the `.onnx` + `.vocab.json` with `pipeline.model_registry` only after human
+   review and the D20 evaluation, exactly like the CTC artifact (`verify` command in
+   "Publishing an ONNX model to the runtime"). The active Myanmar model stays unchanged
+   and rollback remains available.
+
+**Privacy:** generated scripts and plans contain only file paths and the character set,
+never label text. Do not commit checkpoints, ONNX files, datasets, reports with customer
+text or generated scripts containing customer paths.
+
 ## Model alternatives
 
 | Approach | Fit for this project |
 |----------|----------------------|
 | **CRNN + CTC (this scaffold)** | Small, fast on CPU after ONNX export, trainable on T4; best first experiment |
-| **PaddleOCR recognition fine-tune** | Mature Myanmar dictionary support; more config work; CPU-friendly mobile models |
+| **PaddleOCR recognition fine-tune** | Pretrained English/Myanmar recognition models; `finetune_paddleocr.py` prepares fine-tune + ONNX export; CPU-friendly mobile models |
 | **TrOCR fine-tune** | Strong handwriting architecture, but its pretrained vocabulary is Latin; Myanmar needs a new tokenizer and the transformer is slow on CPU |
 | **VLM (Qwen-VL etc.)** | Can read whole fields with context, but heavy, Burmese support unverified and CPU inference impractical |
 

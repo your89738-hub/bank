@@ -189,8 +189,10 @@ artifact. Offline CLI:
 ```
 
 `tools/train_handwriting_model.py` trains the synthetic-font bootstrap and optionally
-fine-tunes from an approved D50 export (`--pool approved.zip`). A real CTC model exported to ONNX can be activated through the registry with its
-vocabulary sidecar; the optional `requirements-onnx.txt` provides `onnxruntime` for
+fine-tunes from an approved D50 export (`--pool approved.zip`). A real CTC or
+PaddleOCR fine-tuned model exported to ONNX can be activated through the registry with
+its vocabulary sidecar (the sidecar selects the `ink` 32px profile or the `paddleocr`
+48px 3-channel profile); the optional `requirements-onnx.txt` provides `onnxruntime` for
 that path (the default NumPy MLP needs nothing extra). It never runs at runtime
 and never reads the D20 corpus. `tools/retrain_digit_model.py --export approved.zip`
 writes a candidate digit `.npz` with a frozen form-grouped holdout;
@@ -203,7 +205,7 @@ labelled production samples exist.
 `training/` holds offline tools for a Colab T4 experiment: `prepare_recognition_dataset.py`
 builds inference-consistent line crops from an administrator-approved D50 export (or a
 labelled form manifest), `train_ctc_recognizer.py` trains a small CNN+BiLSTM+CTC
-recognizer with form-grouped validation and CER (dropout, augmentation, warm-up + cosine LR, early stopping/resume and final beam-search validation), and `metrics.py` holds the text metrics.
+recognizer with form-grouped validation and CER (dropout, augmentation, warm-up + cosine LR, early stopping/resume and final beam-search validation), `finetune_paddleocr.py` scaffolds PaddleOCR English fine-tuning/ONNX export, and `metrics.py` holds the text metrics.
 Nothing in `training/` is imported by the runtime. Datasets and checkpoints contain
 customer text and must stay outside the repository; the D17/D20 corpus is never used for
 training. See `training/README.md` and `training/colab_handwriting_training.ipynb`.

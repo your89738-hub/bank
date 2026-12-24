@@ -159,3 +159,113 @@ def test_active_recognizer_rejects_onnx_without_vocabulary(tmp_path: Path, monke
 
     with pytest.raises(HandwritingError, match="vocabulary_file"):
         active_recognizer()
+
+
+def _probability_rows(sequence: list[int], peak: float = 0.8) -> np.ndarray:
+    classes = len(VOCABULARY)
+    rest = (1.0 - peak) / (classes - 1)
+    matrix = np.full((1, len(sequence), classes), rest, dtype=np.float32)
+    for row, index in enumerate(sequence):
+        matrix[0, row, index] = peak
+    return matrix
+
+
+def test_paddleocr_profile_preprocesses_three_channel_48px_and_decodes_probabilities() -> None:
+    session = FakeSession(_probability_rows([1, 1, 0, 2, 4]))
+    recognizer = OnnxHandwritingRecognizer(
+        session=session,
+        vocabulary=VOCABULARY,
+        version="paddleocr-en-rec-v1",
+        height=48,
+        channels=3,
+        preprocess="paddleocr",
+        output="probabilities",
+    )
+
+    reading = recognizer.recognize_line(_line(64))
+
+    assert reading.text == "Aug"
+    assert session.feed is not None
+    tensor = session.feed["image"]
+    assert tensor.dtype == np.float32
+    assert tensor.shape == (1, 3, 48, 96)
+    np.testing.assert_allclose(tensor[0, 0], tensor[0, 1], atol=1e-6)
+    # PaddleOCR normalisation keeps light background positive and dark ink negative.
+    assert tensor[0, 0, 0, 0] > 0.9
+    assert tensor[0, 0, 24, 24] < -0.5
+
+
+def test_paddleocr_auto_output_detects_softmax_and_caps_width() -> None:
+    session = FakeSession(_probability_rows([1]))
+    recognizer = OnnxHandwritingRecognizer(
+        session=session,
+        vocabulary=VOCABULARY,
+        height=48,
+        channels=3,
+        preprocess="paddleocr",
+        output="auto",
+        max_width=64,
+    )
+
+    reading = recognizer.recognize_line(_line(200))
+
+    assert reading.text == "A"
+    assert session.feed is not None
+    assert session.feed["image"].shape == (1, 3, 48, 64)
+
+
+def test_paddleocr_blank_line_does_not_call_model() -> None:
+    session = FakeSession(_probability_rows([1]))
+    recognizer = OnnxHandwritingRecognizer(
+        session=session,
+        vocabulary=VOCABULARY,
+        height=48,
+        channels=3,
+        preprocess="paddleocr",
+        output="auto",
+    )
+
+    reading = recognizer.recognize_line(np.full((32, 64), 250, dtype=np.uint8))
+
+    assert reading.text == ""
+    assert session.feed is None
+
+
+def test_paddleocr_vocabulary_round_trip_and_validation(tmp_path: Path) -> None:
+    path = tmp_path / "paddle.vocab.json"
+    save_vocabulary(
+        path,
+        VOCABULARY,
+        version="paddleocr-en-rec-v1",
+        height=48,
+        max_width=640,
+        channels=3,
+        preprocess="paddleocr",
+        output="auto",
+    )
+    loaded = OnnxVocabulary.load(path)
+    assert loaded.version == "paddleocr-en-rec-v1"
+    assert loaded.height == 48
+    assert loaded.channels == 3
+    assert loaded.preprocess == "paddleocr"
+    assert loaded.output == "auto"
+    assert loaded.max_width == 640
+    with pytest.raises(OnnxHandwritingError):
+        save_vocabulary(path, VOCABULARY, height=48)
+    with pytest.raises(OnnxHandwritingError):
+        save_vocabulary(
+            path,
+            VOCABULARY,
+            height=48,
+            channels=1,
+            preprocess="paddleocr",
+        )
+    with pytest.raises(OnnxHandwritingError):
+        save_vocabulary(
+            path,
+            VOCABULARY,
+            height=48,
+            channels=3,
+            preprocess="paddleocr",
+            output="bad",
+        )

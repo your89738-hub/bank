@@ -12,7 +12,11 @@ SHA-256 and metadata; approval/rollback history is appended by the offline CLI i
 An ONNX handwriting entry also carries `vocabulary_file` (and `vocabulary_sha256`).
 `active_recognizer()` selects the ONNX CTC recognizer automatically when the active
 handwriting file ends in `.onnx`; install the optional `requirements-onnx.txt`
-(`onnxruntime`) only for that case. The default shipped model is the NumPy MLP.
+(`onnxruntime`) only for that case. The default shipped model is the NumPy MLP. The
+sidecar's optional `preprocess`/`channels`/`height`/`output` fields select the original
+`ink` profile (32px, 1-channel, ink-positive) or the `paddleocr` profile (48px,
+3-channel BGR normalised to `[-1, 1]`); models trained with `train_ctc_recognizer.py`
+keep the `ink` defaults, while `finetune_paddleocr.py` writes the PaddleOCR profile.
 
 | File | Contents |
 |------|----------|
