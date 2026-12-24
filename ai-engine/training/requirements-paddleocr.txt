@@ -7,5 +7,6 @@
 #    tools/export_model.py and configs/rec/PP-OCRv3/en_PP-OCRv3_rec.yml) to
 #    /content/PaddleOCR and install its own requirements.txt there.
 # 3. Install the ONNX export helper (and training/requirements-colab.txt for
-#    onnx/onnxruntime used by verify).
-paddle2onnx>=1.0
+#    onnx/onnxruntime used by verify). PyPI/Colab currently exposes 0.9.x on
+#    Python 3.13, so do not require 1.0+.
+paddle2onnx>=0.9.2
