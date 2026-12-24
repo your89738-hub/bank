@@ -40,6 +40,7 @@ engine. Nothing here is imported by the deployed backend or `pipeline/`.
 | `convert_iam_words.py` | Convert an IAM `words.txt` + word-image mirror to the same CSV |
 | `ANNOTATION.md`, `roboflow_classes.txt`, `roboflow_classes.json` | Roboflow class list (77 classes across pages 01 and 04) and annotation rules for the M CB form |
 | `train_ctc_recognizer.py` | Train the CNN+BiLSTM+CTC model on GPU, report CER, save checkpoint / optional ONNX |
+| `export_onnx.py` | Re-export an existing `.pt` checkpoint to ONNX + vocabulary without retraining |
 | `bootstrap_english_model.py` | Synthetic Latin-font bootstrap for an English handwriting artifact (plumbing only) |
 | `metrics.py` | CER, WER and exact-match helpers |
 | `colab_handwriting_training.ipynb` | Starter Colab notebook (T4) |
@@ -141,7 +142,15 @@ form-grouped holdout.
 ### Publishing an ONNX model to the runtime
 
 `train_ctc_recognizer.py --export-onnx model.onnx` also writes
-`model.onnx.vocab.json` (vocabulary, height, max width). The runtime selects the ONNX
+`model.onnx.vocab.json` (vocabulary, height, max width). If the export fails for a
+missing `onnxscript` package (newer PyTorch needs it), install `onnx onnxscript` and
+re-export the saved checkpoint without retraining:
+
+```bash
+pip install -q onnx onnxscript onnxruntime
+python training/export_onnx.py --checkpoint /content/handwriting/line_ctc.pt \
+    --output /content/handwriting/line_ctc.onnx
+``` The runtime selects the ONNX
 CTC recognizer when the active handwriting registry entry points at an `.onnx` file
 with that `vocabulary_file`:
 
