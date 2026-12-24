@@ -240,7 +240,8 @@ must be the exact text a human checked against the form.
    `training_history.json` plus `validation_report.json`. Defaults: hidden 192, dropout
    0.2, 2 warm-up epochs + cosine decay, early stopping after 10 epochs without a new
    best (`--patience 0` disables), and final beam search (`--beam-width 5`) on the first
-   500 validation samples (`--beam-samples 0` uses all). Expect roughly 20-60 minutes for
+   500 validation samples (`--beam-samples 0` uses all). The report also includes greedy
+   decoding on the exact same 500 samples so beam and greedy comparisons are fair. Expect roughly 20-60 minutes for
    a few thousand lines on a T4 - an estimate, not a measured claim.
 
    To continue a run (for example after Colab disconnected), point `--resume` at the

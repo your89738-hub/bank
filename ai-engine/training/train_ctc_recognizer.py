@@ -645,11 +645,28 @@ def main(argv: list[str] | None = None) -> int:
             beam_width=args.beam_width,
             limit=args.beam_samples,
         )
+        greedy_subset = (
+            validate(
+                model,
+                val_loader,
+                device,
+                vocabulary,
+                limit=args.beam_samples,
+            )
+            if args.beam_samples
+            else greedy_metrics
+        )
     else:
         beam_metrics = greedy_metrics
+        greedy_subset = greedy_metrics
     print(
         f"final greedy validation: val_cer={greedy_metrics['cer']} "
         f"exact={greedy_metrics['exact']} samples={greedy_metrics['samples']}",
+        flush=True,
+    )
+    print(
+        f"same-sample greedy baseline (samples={greedy_subset['samples']}): "
+        f"val_cer={greedy_subset['cer']} exact={greedy_subset['exact']}",
         flush=True,
     )
     print(
@@ -660,6 +677,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     report = {
         "greedy": greedy_metrics,
+        "greedy_same_samples": greedy_subset,
         "beam": beam_metrics,
         "beam_width": args.beam_width,
         "beam_samples": args.beam_samples,
@@ -670,6 +688,7 @@ def main(argv: list[str] | None = None) -> int:
     best_checkpoint["metrics"] = {
         **(best_checkpoint.get("metrics") or {}),
         "greedy_validation": greedy_metrics,
+        "greedy_same_samples_validation": greedy_subset,
         "beam_validation": beam_metrics,
     }
     torch.save(best_checkpoint, output_path)
