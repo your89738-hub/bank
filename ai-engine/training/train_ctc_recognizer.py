@@ -345,15 +345,21 @@ def export_onnx(model: CRNN, path: Path, max_width: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     dummy = torch.zeros(1, 1, IMAGE_HEIGHT, max_width)
     model.eval()
-    torch.onnx.export(
-        model,
-        dummy,
-        str(path),
-        input_names=["image"],
-        output_names=["logits"],
-        dynamic_axes={"image": {3: "width"}, "logits": {0: "time"}},
-        opset_version=17,
-    )
+    # The dynamo exporter (default in newer PyTorch) cannot decompose the dynamic
+    # BiLSTM ``stack`` shape; the legacy TorchScript exporter handles dynamic_axes.
+    options: dict[str, Any] = {
+        "input_names": ["image"],
+        "output_names": ["logits"],
+        "dynamic_axes": {"image": {3: "width"}, "logits": {0: "time"}},
+        "opset_version": 17,
+        "dynamo": False,
+    }
+    try:
+        torch.onnx.export(model, dummy, str(path), **options)
+    except TypeError:
+        # Older PyTorch builds do not accept the ``dynamo`` keyword.
+        options.pop("dynamo", None)
+        torch.onnx.export(model, dummy, str(path), **options)
 
 
 def build_parser() -> argparse.ArgumentParser:
