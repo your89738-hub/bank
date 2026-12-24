@@ -39,8 +39,10 @@ engine. Nothing here is imported by the deployed backend or `pipeline/`.
 | `convert_iam.py` | Convert IAM `lines.txt` + line images to the `image,text,group` CSV |
 | `convert_iam_words.py` | Convert an IAM `words.txt` + word-image mirror to the same CSV |
 | `ANNOTATION.md`, `roboflow_classes.txt`, `roboflow_classes.json` | Roboflow class list (77 classes across pages 01 and 04) and annotation rules for the M CB form |
-| `train_ctc_recognizer.py` | Train the CNN+BiLSTM+CTC model on GPU, report CER, save checkpoint / optional ONNX |
+| `train_ctc_recognizer.py` | Train the CNN+BiLSTM+CTC model on GPU (dropout, augmentation, warm-up + cosine LR, early stopping, resume, beam validation, CER, checkpoint / optional ONNX) |
 | `export_onnx.py` | Re-export an existing `.pt` checkpoint to ONNX + vocabulary without retraining |
+| `ctc_decode.py` | Greedy and prefix beam-search CTC decoding helpers (validation-time beam) |
+| `schedule.py` | Warm-up + cosine learning-rate helper for the trainer |
 | `bootstrap_english_model.py` | Synthetic Latin-font bootstrap for an English handwriting artifact (plumbing only) |
 | `metrics.py` | CER, WER and exact-match helpers |
 | `colab_handwriting_training.ipynb` | Starter Colab notebook (T4) |
@@ -105,7 +107,11 @@ python training/train_ctc_recognizer.py --train-labels /content/handwriting/rec_
     --epochs 40 --batch-size 16
 ```
 
-Check the dataset licence before use (IAM is free for research; commercial deployment
+The improved defaults (hidden 192, dropout 0.2, stronger augmentation, warm-up/cosine LR,
+early stopping and beam validation) are used automatically. `--patience 0` disables early
+stopping, `--beam-samples 0` runs beam validation on the whole validation split, and
+`--resume /content/handwriting/line_ctc.pt --epochs 60` continues an interrupted run from
+its best checkpoint. Check the dataset licence before use (IAM is free for research; commercial deployment
 needs its own review). Public line data is for pretraining only - bank accuracy is
 measured on the D20 corpus after fine-tuning on bank samples.
 
@@ -231,8 +237,28 @@ must be the exact text a human checked against the form.
    ```
 
    The script keeps the checkpoint with the best validation CER and writes
-   `training_history.json`. Expect roughly 20-60 minutes for a few thousand lines on a
-   T4 - an estimate, not a measured claim.
+   `training_history.json` plus `validation_report.json`. Defaults: hidden 192, dropout
+   0.2, 2 warm-up epochs + cosine decay, early stopping after 10 epochs without a new
+   best (`--patience 0` disables), and final beam search (`--beam-width 5`) on the first
+   500 validation samples (`--beam-samples 0` uses all). Expect roughly 20-60 minutes for
+   a few thousand lines on a T4 - an estimate, not a measured claim.
+
+   To continue a run (for example after Colab disconnected), point `--resume` at the
+   saved checkpoint and raise `--epochs` to the new total; the checkpoint keeps the best
+   weights, optimizer state and architecture, and the run starts from its best epoch:
+
+   ```bash
+   !python training/train_ctc_recognizer.py \
+       --train-labels /content/handwriting/rec_gt_train.txt \
+       --val-labels /content/handwriting/rec_gt_val.txt \
+       --dict /content/handwriting/my_dict.txt \
+       --output /content/handwriting/handwriting_ctc.pt \
+       --resume /content/handwriting/handwriting_ctc.pt \
+       --epochs 80
+   ```
+
+   Older checkpoints (hidden 128, trained before dropout) resume with their saved
+   architecture; train a new hidden-192 model from scratch to pick up the larger model.
 
 6. Inspect the validation CER. Only a held-out, form-grouped CER is meaningful; do not
    report training accuracy. Compare it with the current bootstrap model using the same

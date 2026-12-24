@@ -50,7 +50,8 @@ def export_from_checkpoint(
     if not vocabulary:
         raise ValueError("checkpoint is missing vocabulary")
     hidden = int(checkpoint.get("args", {}).get("hidden", 128))
-    model = CRNN(classes=len(vocabulary), hidden=hidden)
+    dropout = float(checkpoint.get("args", {}).get("dropout", 0.0))
+    model = CRNN(classes=len(vocabulary), hidden=hidden, dropout=dropout)
     model.load_state_dict(checkpoint["state_dict"])
     model.eval()
     width = max_width or int(
