@@ -92,3 +92,21 @@ def test_import_validates_input_and_output_location(tmp_path: Path) -> None:
     repository = Path(__file__).resolve().parents[2]
     with pytest.raises(ValueError, match="inside the repository"):
         import_lines(source, repository / "line-out")
+
+
+def test_import_skips_empty_and_corrupt_images(tmp_path: Path) -> None:
+    _line(tmp_path / "lines" / "good.png")
+    (tmp_path / "lines" / "empty.png").write_bytes(b"")
+    (tmp_path / "lines" / "broken.png").write_bytes(b"not an image")
+    source = tmp_path / "lines.csv"
+    source.write_text(
+        "image,text,group\n"
+        "lines/good.png,Aung,w1\n"
+        "lines/empty.png,Aung,w1\n"
+        "lines/broken.png,Aung,w1\n",
+        encoding="utf-8",
+    )
+    stats = import_lines(source, tmp_path / "out")
+    assert stats["lines_total"] == 1
+    assert stats["skipped"]["empty_image"] == 1
+    assert stats["skipped"]["undecodable_image"] == 1

@@ -125,8 +125,20 @@ def import_lines(
             if not sample.image.is_file():
                 skipped["missing_image"] = skipped.get("missing_image", 0) + 1
                 continue
-            data = np.frombuffer(sample.image.read_bytes(), dtype=np.uint8)
-            gray = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
+            try:
+                raw = sample.image.read_bytes()
+            except OSError:
+                skipped["undecodable_image"] = skipped.get("undecodable_image", 0) + 1
+                continue
+            if not raw:
+                skipped["empty_image"] = skipped.get("empty_image", 0) + 1
+                continue
+            try:
+                data = np.frombuffer(raw, dtype=np.uint8)
+                gray = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
+            except cv2.error:
+                skipped["undecodable_image"] = skipped.get("undecodable_image", 0) + 1
+                continue
             if gray is None or gray.size == 0:
                 skipped["undecodable_image"] = skipped.get("undecodable_image", 0) + 1
                 continue
