@@ -21,6 +21,7 @@ RUN pip install --no-cache-dir -r /app/ai-engine/requirements.txt \
 
 COPY backend /app/backend
 COPY ai-engine /app/ai-engine
+COPY scripts/smoke-handwriting.py /app/scripts/smoke-handwriting.py
 
 # `storage` adds boto3 for MinIO; `redis` shares the login throttle across workers.
 RUN pip install --no-cache-dir "/app/backend[storage,redis]"

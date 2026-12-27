@@ -76,7 +76,7 @@ What changed in the code for this setup:
    persistent disk (paid) so uploaded scans survive.
 8. The backend image installs `ai-engine/requirements-onnx.txt` (`onnxruntime`) so an
    approved English ONNX handwriting model can be loaded locally (D57). After deploying
-   an active `.onnx` model, run `python scripts/smoke-handwriting.py` in the service
+   an active `.onnx` model, run `python /app/scripts/smoke-handwriting.py` in the service
    shell and check `/health`; the model and vocabulary sidecar are baked into the
    image, while uploaded scans still need S3/R2 or a persistent disk.
 

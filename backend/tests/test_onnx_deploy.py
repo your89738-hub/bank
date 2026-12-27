@@ -22,6 +22,7 @@ def test_both_dockerfiles_install_the_onnx_runtime_requirements() -> None:
         assert dockerfile.index("COPY ai-engine/requirements-onnx.txt") < dockerfile.index(
             "pip install --no-cache-dir -r /app/ai-engine/requirements-onnx.txt"
         )
+        assert "COPY scripts/smoke-handwriting.py /app/scripts/smoke-handwriting.py" in dockerfile
 
 
 def test_smoke_script_runs_with_injected_recognizer(
