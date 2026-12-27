@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 from PIL import Image
 
 from pipeline.extract import ENGINE_VERSION, extract_form
-from pipeline.handwriting import HANDWRITING_FIELDS
+from pipeline.handwriting import HANDWRITING_FIELDS, HandwritingRecognizer
 from pipeline.template import PROVISIONAL_TEMPLATE_PATH, load_template
 from pipeline.training_capture import capture_training_samples
 from tools.synthetic_form import render_scan
@@ -85,7 +86,14 @@ def test_handwriting_extraction_suggests_only_selected_field_and_returns_version
     image.paste(Image.fromarray(line), (box.x, box.y))
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
-    result = extract_form(buffer.getvalue(), template=template)
+    myanmar_model = (
+        Path(__file__).resolve().parent.parent / "models" / "handwriting_line_v1.npz"
+    )
+    result = extract_form(
+        buffer.getvalue(),
+        template=template,
+        handwriting=HandwritingRecognizer(myanmar_model),
+    )
     assert result.engine_version == "openflow-ai-0.7.0"
     assert result.fields["full_name"] == "???"
     assert result.confidence["full_name"] is not None

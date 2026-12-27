@@ -23,6 +23,7 @@ from pipeline.template import load_template
 from tools.train_handwriting_model import discover_fonts, render_line
 
 MODELS = Path(__file__).resolve().parent.parent / "models"
+MYANMAR_MODEL = MODELS / "handwriting_line_v1.npz"
 
 
 def test_constants_and_line_window_geometry() -> None:
@@ -52,8 +53,17 @@ def test_decode_collapses_repeats_and_removes_blank() -> None:
     assert decode_windows(blank, vocabulary) == ("", 0.0)
 
 
-def test_active_recognizer_loads_and_rejects_bad_artifacts(tmp_path: Path) -> None:
+def test_active_recognizer_is_the_english_onnx_model() -> None:
     recognizer = active_recognizer()
+    assert recognizer.version == "paddleocr-en-rec-v1"
+    assert len(recognizer.vocabulary) == 838
+    assert recognizer.vocabulary[0] == ""
+    blank = recognizer.recognize_line(np.full((WINDOW_HEIGHT, 64), 250, dtype=np.uint8))
+    assert blank.text == "" and blank.confidence == 0.0
+
+
+def test_myanmar_recognizer_loads_and_rejects_bad_artifacts(tmp_path: Path) -> None:
+    recognizer = HandwritingRecognizer(MYANMAR_MODEL)
     assert recognizer.version == "handwriting-line-v1"
     assert recognizer.w1.shape[0] == WINDOW_PIXELS
     assert recognizer.w2.shape[1] == len(recognizer.vocabulary)
@@ -84,7 +94,7 @@ def test_synthetic_line_decodes_and_added_ink_filters_reference() -> None:
     font = next((path for path in fonts if path.name == "mmrtext.ttf"), fonts[0])
     text = "???"
     gray = render_line(text, font, seed=1)
-    reading = active_recognizer().recognize_line(gray)
+    reading = HandwritingRecognizer(MYANMAR_MODEL).recognize_line(gray)
     assert reading.text == text, reading
     assert reading.confidence > 0.5
     assert reading.windows == 5
@@ -96,7 +106,7 @@ def test_synthetic_line_decodes_and_added_ink_filters_reference() -> None:
 
 def test_read_handwriting_field_requires_added_ink() -> None:
     template = load_template()
-    recognizer = active_recognizer()
+    recognizer = HandwritingRecognizer(MYANMAR_MODEL)
     reference = np.asarray(Image.open(template.reference_image).convert("L"), dtype=np.uint8)
     field = template.field("full_name")
     assert read_handwriting_field(reference, field, recognizer, reference=reference) is None

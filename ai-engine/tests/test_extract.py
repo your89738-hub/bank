@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 from pipeline.digits import DigitClassifier
 from pipeline.extract import ENGINE_VERSION, FIELD_ORDER
 from pipeline.extract import extract_form as engine_extract_form
+from pipeline.handwriting import HandwritingReading
 from pipeline.template import PROVISIONAL_TEMPLATE_PATH, load_template
 from tools.synthetic_form import (
     _load_font,
@@ -401,6 +402,17 @@ def test_extract_v2_blank_real_reference_has_no_values_or_warnings() -> None:
         assert result.evidence[name]["raw_digits"] is None
 
 
+class _NoHandwriting:
+    version = "none"
+
+    def __init__(self) -> None:
+        self.vocabulary: list[str] = []
+
+    def recognize_line(self, gray: np.ndarray) -> HandwritingReading:
+        del gray
+        return HandwritingReading(text="", confidence=0.0, windows=0, ink_pixels=0)
+
+
 def test_extract_v2_synthetic_machine_fields_and_checkboxes() -> None:
     template = load_template()
     values = dict(
@@ -412,6 +424,7 @@ def test_extract_v2_synthetic_machine_fields_and_checkboxes() -> None:
     result = engine_extract_form(
         render_scan(values, seed=7, template=template),
         template=template,
+        handwriting=_NoHandwriting(),
     )
 
     assert result.template_version == "v2-mcb-2026"

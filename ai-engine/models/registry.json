@@ -32,19 +32,45 @@
       "file": "handwriting_line_v1.npz",
       "version": "handwriting-line-v1",
       "sha256": "225357bcba547ddaac27fbdc82a163e5bf75d9647a5654470ca748c949679fd7",
-      "status": "active",
+      "status": "archived",
       "registered_at": "2026-12-18T00:00:00+00:00",
       "metrics": {
         "synthetic_window_accuracy": 1.0,
         "synthetic_lines": 390
       },
       "notes": "Synthetic Myanmar-font bootstrap (Pillow raqm=False); not real-handwriting accuracy."
+    },
+    "english_handwriting_line_v1": {
+      "kind": "handwriting",
+      "file": "english_handwriting_line_v1.onnx",
+      "version": "paddleocr-en-rec-v1",
+      "sha256": "cdabdab31d501d2ba411d7bf86d273cbccfb46616ca5f8d6bb946ad02070febb",
+      "status": "active",
+      "registered_at": "2026-12-27T07:45:23+00:00",
+      "metrics": {
+        "onnx_verify_cer_200": 0.1203,
+        "onnx_verify_exact_200": 0.7,
+        "paddleocr_eval_subset_acc_1000": 0.754,
+        "paddleocr_eval_subset_norm_edit_dis_1000": 0.9065,
+        "classes": 838
+      },
+      "notes": "English-only PaddleOCR PP-OCRv5 Latin fine-tune on IAM words (10 epochs); ONNX verify CER 0.1203 exact 0.70 (200 val); PaddleOCR eval subset acc 0.754 norm_edit_dis 0.9065; bank/D20 unmeasured; D57",
+      "vocabulary_file": "english_handwriting_line_v1.onnx.vocab.json",
+      "vocabulary_sha256": "3e9b9343fbb9df13aa9742b4c2a6db4a92c68d5b8e0b407ac23c67eeab922d6f"
     }
   },
   "active": {
     "digit": "digit_mlp_v1",
     "checkbox": "checkbox_calibration_v1",
-    "handwriting": "handwriting_line_v1"
+    "handwriting": "english_handwriting_line_v1"
   },
-  "history": []
+  "history": [
+    {
+      "action": "approve",
+      "kind": "handwriting",
+      "name": "english_handwriting_line_v1",
+      "previous_active": "handwriting_line_v1",
+      "at": "2026-12-27T07:45:24+00:00"
+    }
+  ]
 }

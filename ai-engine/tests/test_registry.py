@@ -36,7 +36,9 @@ def test_default_registry_is_valid_and_wired_into_runtime() -> None:
     assert active_model_name("digit") == "digit_mlp_v1"
     assert resolve_active_path("digit") == MODELS / "digit_mlp_v1.npz"
     assert DigitClassifier().version.startswith("digit-mlp")
-    assert active_recognizer().version == "handwriting-line-v1"
+    assert active_model_name("handwriting") == "english_handwriting_line_v1"
+    assert resolve_active_path("handwriting") == MODELS / "english_handwriting_line_v1.onnx"
+    assert active_recognizer().version == "paddleocr-en-rec-v1"
     assert active_calibration().version == "checkbox-calibration-v1"
     assert load_calibration(MODELS / "checkbox_calibration_v1.json").ink_threshold == 0.03
     # Text model artifacts must be LF so hashes match Linux checkouts (Render/Docker/CI).

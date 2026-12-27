@@ -1,8 +1,8 @@
 # D57 — English-only handwriting ONNX model and production packaging
 
 **Date:** 2026-12-27
-**Status:** Accepted (runtime packaging and English-only policy); model activation remains a
-registry approval step
+**Status:** Accepted and active (2026-12-27); `english_handwriting_line_v1` approved as
+the active `handwriting` model, previous `handwriting_line_v1` archived for rollback
 **Amends:** D51 (handwriting suggestion model and registry)
 **Related:** D6, D18, D20, D28, D50, D54
 
@@ -46,11 +46,12 @@ Offline evaluation available at decision time:
    supported operators and has dynamic batch/width input `[N, 3, 48, W]` and output
    `[N, T, 838]`. No customer data, D20 corpus image or training output is committed.
 4. **Registry-only activation and rollback.** The ONNX model and vocabulary sidecar are
-   added to `ai-engine/models/` and registered as a `handwriting` candidate
-   (`english_handwriting_line_v1`, version `paddleocr-en-rec-v1`) with SHA-256 hashes.
-   Activation is only through
-   `python -m pipeline.model_registry approve english_handwriting_line_v1`; the previous
-   Myanmar model stays archived and `rollback --kind handwriting` restores it.
+   committed in `ai-engine/models/` and registered/approved as `handwriting` model
+   `english_handwriting_line_v1` (version `paddleocr-en-rec-v1`); model SHA-256
+   `cdabdab31d501d2ba411d7bf86d273cbccfb46616ca5f8d6bb946ad02070febb`, vocabulary SHA-256
+   `3e9b9343fbb9df13aa9742b4c2a6db4a92c68d5b8e0b407ac23c67eeab922d6f` (838 classes). Activation
+   is only through `python -m pipeline.model_registry approve`; the previous Myanmar
+   model stays archived and `rollback --kind handwriting` restores it.
 5. **Production image includes onnxruntime.** Root `Dockerfile` and `backend/Dockerfile`
    install `ai-engine/requirements-onnx.txt` (`onnxruntime>=1.19`) so the backend
    container can load an active `.onnx` handwriting artifact. The model files are baked
