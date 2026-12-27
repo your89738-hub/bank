@@ -70,7 +70,10 @@ class OnnxVocabulary:
             raise OnnxHandwritingError("vocabulary index 0 must be the CTC blank")
         if any(not isinstance(item, str) for item in self.vocabulary):
             raise OnnxHandwritingError("vocabulary entries must be strings")
-        if len(set(self.vocabulary)) != len(self.vocabulary):
+        if (
+            len(set(self.vocabulary)) != len(self.vocabulary)
+            and self.preprocess != "paddleocr"
+        ):
             raise OnnxHandwritingError("vocabulary contains duplicates")
         if self.preprocess not in PREPROCESS_PROFILES:
             raise OnnxHandwritingError(f"unsupported preprocess profile: {self.preprocess}")

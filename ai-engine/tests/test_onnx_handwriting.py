@@ -269,3 +269,30 @@ def test_paddleocr_vocabulary_round_trip_and_validation(tmp_path: Path) -> None:
             preprocess="paddleocr",
             output="bad",
         )
+
+
+def test_paddleocr_profile_allows_duplicate_official_dict_entries(tmp_path: Path) -> None:
+    vocabulary = ["", "A", "a", "A", " "]
+    rows = np.zeros((1, 3, len(vocabulary)), dtype=np.float32)
+    for row, index in enumerate([1, 3, 4]):
+        rows[0, row, 0] = 0.2
+        rows[0, row, index] = 0.8
+    path = tmp_path / "paddle.vocab.json"
+    save_vocabulary(
+        path,
+        vocabulary,
+        version="paddleocr-en-rec-v1",
+        height=48,
+        channels=3,
+        preprocess="paddleocr",
+        output="auto",
+    )
+    loaded = OnnxVocabulary.load(path)
+    assert loaded.vocabulary == vocabulary
+    recognizer = OnnxHandwritingRecognizer(
+        session=FakeSession(rows), vocabulary_path=path
+    )
+    reading = recognizer.recognize_line(_line())
+    assert reading.text == "AA "
+    with pytest.raises(OnnxHandwritingError):
+        save_vocabulary(tmp_path / "dup.json", ["", "A", "A"])
