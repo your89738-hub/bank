@@ -677,7 +677,7 @@ export function UploadsPage({ user }: UploadsPageProps) {
             hint={
               debouncedSearch || branch || status
                 ? 'Try a different search term or clear the filters.'
-                : 'Drop a scanned account-opening form above to start the workflow.'
+                : 'Scan an account-opening form above with the camera to start the workflow.'
             }
           />
         )}
