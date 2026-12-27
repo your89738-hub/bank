@@ -17,6 +17,12 @@ sidecar's optional `preprocess`/`channels`/`height`/`output` fields select the o
 `ink` profile (32px, 1-channel, ink-positive) or the `paddleocr` profile (48px,
 3-channel BGR normalised to `[-1, 1]`); models trained with `train_ctc_recognizer.py`
 keep the `ink` defaults, while `finetune_paddleocr.py` writes the PaddleOCR profile.
+The `paddleocr` profile accepts duplicate vocabulary entries because official PaddleOCR
+dictionaries map repeated glyphs to separate output classes (D57). The English-only
+deployment registers its ONNX model as `english_handwriting_line_v1` with sidecar
+`english_handwriting_line_v1.onnx.vocab.json`; the ONNX files are not present in the
+repository until that candidate is added and approved through the registry (rollback
+keeps `handwriting_line_v1.npz` available).
 
 | File | Contents |
 |------|----------|

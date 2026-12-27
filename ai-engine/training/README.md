@@ -171,8 +171,13 @@ python -m pipeline.model_registry verify
 ```
 
 Install `requirements-onnx.txt` (`onnxruntime`) in the deployment that activates an
-ONNX model. The previous model stays registered as `archived` and can be restored with
-`rollback --kind handwriting`.
+ONNX model; both production Dockerfiles install it (`Dockerfile`, `backend/Dockerfile`,
+D57). The previous model stays registered as `archived` and can be restored with
+`rollback --kind handwriting`. The English-only production path uses the PaddleOCR
+profile and duplicate official-dictionary entries; see D57 for the verified ONNX
+workaround and current evaluation limits. Run `scripts/smoke-handwriting.py` in the
+container to check that the active model loads and completes one synthetic-line
+inference.
 
 ## Data formats
 

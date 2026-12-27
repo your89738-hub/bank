@@ -13,8 +13,11 @@ RUN groupadd --system openflow \
     && useradd --system --gid openflow --home-dir /app --shell /usr/sbin/nologin openflow
 
 # AI engine dependencies (OpenCV, NumPy, Pillow) come first and are cached separately.
+# `requirements-onnx.txt` adds onnxruntime for the English-only ONNX handwriting model (D57).
 COPY ai-engine/requirements.txt /app/ai-engine/requirements.txt
-RUN pip install --no-cache-dir -r /app/ai-engine/requirements.txt
+COPY ai-engine/requirements-onnx.txt /app/ai-engine/requirements-onnx.txt
+RUN pip install --no-cache-dir -r /app/ai-engine/requirements.txt \
+    && pip install --no-cache-dir -r /app/ai-engine/requirements-onnx.txt
 
 COPY backend /app/backend
 COPY ai-engine /app/ai-engine
