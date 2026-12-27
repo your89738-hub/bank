@@ -40,3 +40,29 @@ def test_health_db_reports_unavailable_without_leaking_details(monkeypatch) -> N
     assert "secret" not in response.text
     assert "mongodb" not in response.text
     assert "RuntimeError" not in response.text
+
+
+def test_health_ai_reports_active_english_onnx_model() -> None:
+    response = client.get("/health/ai")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["engine_version"] == "openflow-ai-0.7.0"
+    assert body["handwriting"]["model"] == "english_handwriting_line_v1"
+    assert body["handwriting"]["version"] == "paddleocr-en-rec-v1"
+    assert body["handwriting"]["format"] == "onnx"
+    assert body["handwriting"]["vocabulary_size"] == 838
+    assert body["handwriting"]["onnxruntime"] is True
+
+
+def test_health_ai_hides_failures(monkeypatch) -> None:
+    def failing():
+        raise RuntimeError("C:/secret/path")
+
+    monkeypatch.setattr(main, "_ai_health", failing)
+    response = client.get("/health/ai")
+
+    assert response.status_code == 503
+    assert response.json() == {"status": "unavailable"}
+    assert "secret" not in response.text

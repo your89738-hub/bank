@@ -76,8 +76,11 @@ What changed in the code for this setup:
    persistent disk (paid) so uploaded scans survive.
 8. The backend image installs `ai-engine/requirements-onnx.txt` (`onnxruntime`) so an
    approved English ONNX handwriting model can be loaded locally (D57). After deploying
-   an active `.onnx` model, run `python /app/scripts/smoke-handwriting.py` in the service
-   shell and check `/health`; the model and vocabulary sidecar are baked into the
+   an active `.onnx` model, check `GET /health/ai` ? it reports the active handwriting
+   model/version, vocabulary size and `onnxruntime` readiness without needing a shell
+   (Render free instances do not offer Shell). On a machine with Docker, the same image
+   can be checked locally with `docker run --rm --entrypoint python openflow-backend:test
+   /app/scripts/smoke-handwriting.py`. The model and vocabulary sidecar are baked into the
    image, while uploaded scans still need S3/R2 or a persistent disk.
 
 ## 3. Frontend on Vercel

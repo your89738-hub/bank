@@ -92,6 +92,59 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": settings.app_name}
 
 
+def _ai_health() -> dict[str, object]:
+    """Count-only AI readiness: active handwriting model, vocabulary and runtime."""
+    import importlib.util
+
+    from app.services.engine import load_local_extract_form
+
+    load_local_extract_form(settings.ai_engine_path)
+    from pipeline import ENGINE_VERSION
+    from pipeline.handwriting_onnx import OnnxVocabulary
+    from pipeline.model_registry import active_model_name, resolve_active_model
+
+    path, entry = resolve_active_model("handwriting")
+    name = active_model_name("handwriting")
+    if path.suffix.lower() == ".onnx":
+        vocabulary = OnnxVocabulary.load(entry["vocabulary_path"])
+        onnxruntime_ready = importlib.util.find_spec("onnxruntime") is not None
+        handwriting = {
+            "model": name,
+            "version": vocabulary.version,
+            "format": "onnx",
+            "preprocess": vocabulary.preprocess,
+            "vocabulary_size": len(vocabulary.vocabulary),
+            "onnxruntime": onnxruntime_ready,
+        }
+        status_value = "ok" if onnxruntime_ready else "unavailable"
+    else:
+        handwriting = {
+            "model": name,
+            "version": str(entry.get("version", "")),
+            "format": "npz",
+        }
+        status_value = "ok"
+    return {
+        "status": status_value,
+        "engine_version": ENGINE_VERSION,
+        "handwriting": handwriting,
+    }
+
+
+@app.get("/health/ai", tags=["system"])
+def health_ai() -> JSONResponse:
+    """Readiness probe for the local AI engine and active handwriting model."""
+    try:
+        payload = _ai_health()
+    except Exception:  # noqa: BLE001 - readiness must not leak paths/details
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "unavailable"},
+        )
+    code = 200 if payload.get("status") == "ok" else status.HTTP_503_SERVICE_UNAVAILABLE
+    return JSONResponse(status_code=code, content=payload)
+
+
 @app.get("/health/db", tags=["system"])
 async def health_db() -> JSONResponse:
     """Readiness probe for MongoDB Atlas. Never returns the connection string."""
