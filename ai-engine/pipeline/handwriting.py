@@ -270,7 +270,16 @@ def added_ink_mask(
     """Isolate user handwriting from printed form rules using the blank reference."""
     gray = np.asarray(roi, dtype=np.uint8)
     if reference is not None and reference.shape == gray.shape:
-        difference = np.abs(gray.astype(np.int16) - reference.astype(np.int16))
+        blank = np.asarray(reference, dtype=np.uint8)
+        # Camera photos are dimmer and lower-contrast than the blank template scan;
+        # match the ROI background to the reference background before differencing so
+        # a global exposure difference does not mark the whole page as added ink.
+        roi_bg = max(float(np.percentile(gray, 90)), 1.0)
+        ref_bg = max(float(np.percentile(blank, 90)), 1.0)
+        adjusted = np.clip(
+            gray.astype(np.float32) * (ref_bg / roi_bg), 0.0, 255.0
+        )
+        difference = np.abs(adjusted - blank.astype(np.float32))
         mask = (difference >= DIFF_THRESHOLD).astype(np.uint8) * 255
     else:
         mask = extract_ink_mask(gray).mask

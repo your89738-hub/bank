@@ -17,6 +17,7 @@ from pipeline.handwriting import (
     decode_windows,
     line_to_features,
     line_windows,
+    prepare_line_image,
     read_handwriting_field,
 )
 from pipeline.template import load_template
@@ -121,3 +122,17 @@ def test_read_handwriting_field_requires_added_ink() -> None:
     assert reading is not None
     assert reading.text == "???"
     assert reading.confidence > 0.5
+
+
+def test_added_ink_mask_matches_camera_exposure_to_blank_reference() -> None:
+    reference = np.full((32, 200), 250, dtype=np.uint8)
+    reference[2:4, :] = 80  # printed rule in the blank template
+    camera = np.clip(reference.astype(np.float32) * 0.65, 0, 255).astype(np.uint8)
+    camera[10:24, 60:90] = 20  # dark handwriting stroke in the dim photo
+    mask = added_ink_mask(camera, reference)
+    assert (mask[10:24, 60:90] > 0).mean() > 0.8
+    assert (mask[0:8, :] > 0).mean() < 0.1
+    strip, ink_pixels = prepare_line_image(camera, reference)
+    assert strip is not None
+    assert ink_pixels > 50
+    assert int((strip < 100).sum()) > 50
